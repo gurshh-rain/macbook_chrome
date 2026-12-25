@@ -6,7 +6,7 @@ back to something you copied, or flick through code changes.
 
 This app is not related to the Google Chrome browser.
 
-![Sliding through a Spotify song, then changing the settings](docs/demo.webp)
+![Demo of the volume, Spotify, video, brightness, clipboard and diff sliders, double-tap screenshots, and the settings](docs/demo.webp)
 
 ## Features
 
