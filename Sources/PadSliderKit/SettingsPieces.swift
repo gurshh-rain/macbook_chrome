@@ -53,6 +53,14 @@ struct PadEditor: View {
                 }
             }
         }
+        .overlay {
+            let on = config.doubleTap != .off
+            PadButton(symbol: on ? "camera.fill" : "camera", label: on
+                ? "Double-tap here for a screenshot. Click to turn off." : "Turn on double-tap for a screenshot",
+                      color: .primary, size: 30) { config.doubleTap = on ? .off : .screen }
+                .opacity(on ? 1 : 0.4)
+                .position(Self.openCenter(config))
+        }
         .animation(.easeOut(duration: 0.2), value: config.strips.map(\.edge))
         .animation(.easeOut(duration: 0.15), value: selected)
     }
@@ -78,12 +86,17 @@ struct PadEditor: View {
         return strip.edge.isHorizontal ? CGPoint(x: c.x + 32, y: c.y) : CGPoint(x: c.x, y: c.y + 28)
     }
 
+    /// The middle of the part no strip covers.
+    static func openCenter(_ config: Config) -> CGPoint {
+        func size(_ e: PadEdge) -> Double { config.strip(on: e)?.size ?? 0 }
+        return CGPoint(x: (size(.left) + 1 - size(.right)) / 2 * Self.size.width,
+                       y: (size(.top) + 1 - size(.bottom)) / 2 * Self.size.height)
+    }
+
     /// Just inside a free edge, centered on the part the neighbouring strips leave open.
     static func addPosition(_ edge: PadEdge, _ config: Config) -> CGPoint {
         let inset = 16.0
-        func size(_ e: PadEdge) -> Double { config.strip(on: e)?.size ?? 0 }
-        let x = (size(.left) + 1 - size(.right)) / 2 * Self.size.width
-        let y = (size(.top) + 1 - size(.bottom)) / 2 * Self.size.height
+        let (x, y) = (openCenter(config).x, openCenter(config).y)
         switch edge {
         case .bottom: return CGPoint(x: x, y: Self.size.height - inset)
         case .top: return CGPoint(x: x, y: inset)
@@ -98,12 +111,13 @@ private struct PadButton: View {
     let symbol: String
     let label: String
     let color: Color
+    var size = 20.0
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(color.opacity(0.8))
-                .frame(width: 20, height: 20)
+            Image(systemName: symbol).font(.system(size: size * 0.45, weight: .bold)).foregroundStyle(color.opacity(0.8))
+                .frame(width: size, height: size)
                 .background(color.opacity(0.12), in: Circle())
                 .overlay(Circle().strokeBorder(color.opacity(0.35)))
                 .contentShape(Circle())
@@ -189,30 +203,30 @@ private struct SlidingPill<ID: Hashable>: ViewModifier {
     }
 }
 
-/// Volume, Spotify, Video: an icon in a round chip, then a label.
+/// What the selected strip controls: an icon in a round chip, then a label.
 struct TargetPicker: View {
     @Binding var selection: SliderTarget
     let tint: Color
     @Namespace private var namespace
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             ForEach(SliderTarget.allCases, id: \.self) { target in
                 let selected = selection == target
                 Button { selection = target } label: {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 6) {
                         // Spotify's mark is already a disc, so it goes without the round chip.
                         let hasChip = target != .spotify || SliderTarget.spotifyMark == nil
-                        TargetIcon(target: target, size: hasChip ? 14 : 22)
+                        TargetIcon(target: target, size: hasChip ? 12 : 18)
                             .foregroundStyle(!selected ? .primary : hasChip ? tint : tint.readableForeground)
-                            .frame(width: 34, height: 34)
+                            .frame(width: 26, height: 26)
                             .background(!hasChip ? .clear : selected ? tint.readableForeground : .primary.opacity(0.1),
                                         in: Circle())
-                        Text(target.title).font(.system(size: 13, weight: .semibold))
+                        Text(target.title).font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
                             .foregroundStyle(selected ? tint.readableForeground : .primary)
-                        Spacer(minLength: 0)
                     }
-                    .padding(5)
+                    .padding(4).padding(.trailing, 6)
+                    .frame(maxWidth: .infinity)
                     .overlay(Capsule(style: .circular).strokeBorder(.primary.opacity(selected ? 0 : 0.28)))
                     .contentShape(Capsule(style: .circular))
                 }

@@ -9,7 +9,9 @@ This app is not related to the Google Chrome browser.
 
 ## Features
 
-- Up to four sliders, one on each edge, for volume, Spotify or video
+- Up to four sliders, one on each edge, for volume, Spotify, video, or the brightness
+  of the screen or keyboard
+- Double-tap the middle of the trackpad for a screenshot
 - Tap a Spotify slider to play or pause
 - At the start of a song, slide back again to go to the previous one
 - Flick to glide, with haptic ticks along the way

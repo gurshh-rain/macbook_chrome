@@ -83,7 +83,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
             targetItems(for: c.strips[0]).forEach(menu.addItem)
         } else {
             for strip in PadEdge.allCases.compactMap(c.strip(on:)) {
-                let item = NSMenuItem(title: "\(strip.edge.rawValue.capitalized): \(strip.target.title)",
+                let item = NSMenuItem(title: "\(strip.edge.rawValue.capitalized): \(strip.target.menuTitle)",
                                       action: nil, keyEquivalent: "")
                 item.image = strip.target.menuIcon
                 let submenu = NSMenu()
@@ -100,10 +100,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         menu.items.forEach { $0.target = self }
     }
 
-    /// Volume, Spotify and Video, with the strip's current one ticked.
+    /// Everything a strip can control, with the strip's current one ticked.
     private func targetItems(for strip: Strip) -> [NSMenuItem] {
         SliderTarget.allCases.map { target in
-            let item = NSMenuItem(title: target.title, action: #selector(chooseTarget), keyEquivalent: "")
+            let item = NSMenuItem(title: target.menuTitle, action: #selector(chooseTarget), keyEquivalent: "")
             item.target = self
             item.image = target.menuIcon
             item.state = target == strip.target ? .on : .off

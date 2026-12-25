@@ -34,23 +34,38 @@ public enum SlideMode: String, Codable, CaseIterable {
 }
 
 public enum SliderTarget: String, Codable, CaseIterable {
-    case volume, spotify, video
+    case volume, spotify, video, screen, keyboard
 
     var title: String {
         switch self {
         case .volume: return "Volume"
         case .spotify: return "Spotify"
         case .video: return "Video"
+        case .screen: return "Screen"
+        case .keyboard: return "Keyboard"
         }
     }
+
+    /// For the menu, where there is room to say what is meant.
+    var menuTitle: String { isBrightness ? "\(title) Brightness" : title }
+
+    var isMedia: Bool { self == .spotify || self == .video }
+    var isBrightness: Bool { self == .screen || self == .keyboard }
 
     var symbol: String {
         switch self {
         case .volume: return "speaker.wave.2.fill"
         case .spotify: return "music.note"
         case .video: return "play.rectangle.fill"
+        case .screen: return "sun.max.fill"
+        case .keyboard: return "light.max"
         }
     }
+}
+
+/// What two taps on the open part of the trackpad do.
+public enum DoubleTapAction: String, Codable, CaseIterable {
+    case off, screen, area, options
 }
 
 public enum HUDStyle: String, Codable, CaseIterable {
@@ -104,6 +119,7 @@ public struct Config: Codable, Equatable {
     /// Keep going for a moment after a flick. The amount scales the distance (1 = normal).
     public var glide = true
     public var glideAmount = 1.0
+    public var doubleTap = DoubleTapAction.screen
     public var freezeCursor = true
     public var blockClicks = false
     public var haptics = true
@@ -167,7 +183,8 @@ extension Config {
 
     public func strip(on edge: PadEdge) -> Strip? { strips.first { $0.edge == edge } }
     public func uses(_ target: SliderTarget) -> Bool { strips.contains { $0.target == target } }
-    var usesMedia: Bool { strips.contains { $0.target != .volume } }
+    /// Whether any strip shows this app's bar whatever the volume bar style is.
+    var usesOwnBar: Bool { strips.contains { $0.target != .volume } }
 
     /// The strip under a finger. Where two overlap in a corner, the corner is split
     /// diagonally between them.

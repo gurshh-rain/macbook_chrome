@@ -163,6 +163,10 @@ public struct SettingsView: View {
                    text: "Slide, then lift to jump. Browsers need a setting turned on.") {
                 HelpButton()
             }
+        case .screen:
+            Notice(icon: "sun.max.fill", text: "Slide to change the brightness of the screen.") {}
+        case .keyboard:
+            Notice(icon: "light.max", text: "Slide to change the brightness of the keyboard’s backlight.") {}
         }
     }
 
@@ -202,6 +206,14 @@ public struct SettingsView: View {
                         system.selectedEdge = settings.config.strips[0].edge
                     }
                 }
+            }
+        }
+        Section("Double-tap the middle of the trackpad") {
+            pills("Screenshot", $settings.config.doubleTap,
+                  [(.off, "Off"), (.screen, "Whole Screen"), (.area, "Area"), (.options, "Options")])
+            if settings.config.doubleTap != .off, !system.accessibility {
+                Row("Needs Accessibility permission") { Button("Allow…") { allowAccessibility() } }
+                    .foregroundStyle(.secondary)
             }
         }
         Section("While sliding") {
@@ -244,7 +256,7 @@ public struct SettingsView: View {
             if settings.config.showHUD, settings.config.uses(.volume) {
                 pills("Volume bar style", $settings.config.hudStyle, [(.system, "macOS"), (.custom, "Custom")])
             }
-            if settings.config.showHUD, settings.config.usesMedia || settings.config.hudStyle == .custom {
+            if settings.config.showHUD, settings.config.usesOwnBar || settings.config.hudStyle == .custom {
                 pills("Glass", $settings.config.hudGlass, [(.clear, "Clear"), (.frosted, "Frosted")])
                 pills("Position", $settings.config.hudPosition,
                       HUDPosition.allCases.map { ($0, $0.rawValue.capitalized) })

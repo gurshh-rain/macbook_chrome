@@ -29,6 +29,7 @@ public final class Controller {
     private let settings: Settings
     private let hud = HUD()
     private let pointer = PointerGuard()
+    private let clicks = PointerGuard() // for double taps
     private let native = NativeVolume()
     private let log = Logger(subsystem: "local.padslider", category: "volume-bar")
     private var usingNative = false // fixed for the length of a slide
@@ -37,6 +38,7 @@ public final class Controller {
 
     // Main thread only.
     private var engines: [Int: SliderEngine] = [:]
+    private var doubleTaps: [Int: DoubleTap] = [:]
     private var activeDevice: Int?
     private var activeTarget = SliderTarget.volume // of the current slide or glide
     private var lastFrame = Date()
@@ -84,6 +86,8 @@ public final class Controller {
         finish()
         endGlide()
         engines = [:]
+        doubleTaps = [:]
+        clicks.end()
         lock.withLock { heldDevices = [] }
         if settings.config.enabled {
             trackpad.start(includeExternal: settings.config.externalTrackpads)
@@ -102,7 +106,7 @@ public final class Controller {
             finish()
             endGlide()
         }
-        for target in SliderTarget.allCases where target != .volume && new.uses(target) && !old.uses(target) {
+        for target in SliderTarget.allCases where target.isMedia && new.uses(target) && !old.uses(target) {
             // Contact the player now, so macOS asks for permission here and not mid-slide.
             fetch(target) { _ in }
         }
@@ -110,7 +114,7 @@ public final class Controller {
             trackpad.tick(new.hapticStrength) // let the user feel the choice
         }
         if new.showHUD, new.hudStyle == .custom, old.hudStyle != .custom || old.hudPosition != new.hudPosition || old.hudGlass != new.hudGlass || old.tintHex != new.tintHex || !old.showHUD {
-            hud.show(SystemVolume.get().map { .volume($0) } ?? .noVolume, config: new)
+            hud.show(SystemVolume.get().map { .level(.volume, $0) } ?? .unavailable(.volume), config: new)
             hud.hide(after: 1)
         }
     }
@@ -136,9 +140,9 @@ public final class Controller {
         lastFrame = Date()
         var engine = engines[device] ?? SliderEngine()
         let events = engine.process(touches: touches, held: held, config: config, time: time) { target in
-            guard target == .volume else { return 0.5 } // media: corrected by rebase
-            let gliding = self.activeTarget == .volume ? self.glide?.value : nil
-            return gliding ?? SystemVolume.get() ?? 0
+            guard !target.isMedia else { return 0.5 } // corrected by rebase
+            let gliding = self.activeTarget == target ? self.glide?.value : nil
+            return gliding ?? Self.level(of: target) ?? 0
         }
         engines[device] = engine
         for event in events {
@@ -154,6 +158,40 @@ public final class Controller {
             updateGoesBack()
             if config.freezeCursor { pointer.hold() }
         }
+        detectDoubleTap(device, touches, held, config, time)
+    }
+
+    private static func level(of target: SliderTarget) -> Double? {
+        target == .volume ? SystemVolume.get() : Brightness.get(target)
+    }
+
+    private func detectDoubleTap(_ device: Int, _ touches: [Touch], _ held: Bool, _ config: Config, _ time: Double) {
+        var taps = doubleTaps[device] ?? DoubleTap()
+        let wasSecond = taps.isSecond
+        let done = taps.process(touches: touches, held: held, config: config, time: time)
+        doubleTaps[device] = taps
+        if taps.isSecond, !wasSecond {
+            // With "tap to click" on, keep the two taps from double-clicking what is under the cursor.
+            clicks.begin(freeze: false, blockClicks: true)
+        } else if wasSecond, !taps.isSecond {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                guard let self, !self.doubleTaps.values.contains(where: \.isSecond) else { return }
+                self.clicks.end()
+            }
+        }
+        guard done else { return }
+        let problem = Screenshot.take(config.doubleTap)
+        log.notice("double tap: \(problem.map { "\($0)" } ?? "screenshot", privacy: .public)")
+        switch problem {
+        case nil: if config.haptics { trackpad.tick(config.hapticStrength, device: device) }
+        case .notAllowed: complain("Screenshots need Accessibility permission. See this app’s Settings.", config)
+        case .turnedOff: complain("This screenshot shortcut is off in Keyboard settings", config)
+        }
+    }
+
+    private func complain(_ text: String, _ config: Config) {
+        hud.show(.message(text, icon: "exclamationmark.triangle.fill"), config: config)
+        hud.hide(after: 2.5)
     }
 
     private func begin(_ device: Int, _ target: SliderTarget, _ config: Config) {
@@ -164,7 +202,9 @@ public final class Controller {
         media = nil
         pointer.begin(freeze: config.freezeCursor, blockClicks: config.blockClicks)
         usingNative = false
-        if target == .volume { beginVolume(config) } else { beginMedia(device, config, caught) }
+        if target.isMedia { beginMedia(device, config, caught) }
+        else if target == .volume { beginVolume(config) }
+        else { beginBrightness(target, config) }
         // Never leave the cursor frozen if the trackpad goes quiet mid-slide.
         watchdog = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -180,7 +220,13 @@ public final class Controller {
         usingNative = config.showHUD && config.hudStyle == .system && v != nil && NativeVolume.isAvailable
         log.notice("slide: macOS bar = \(self.usingNative, privacy: .public)")
         if usingNative { native.begin(volume: v ?? 0) }
-        else if config.showHUD { hud.show(v.map { .volume($0) } ?? .noVolume, config: config) }
+        else if config.showHUD { hud.show(v.map { .level(.volume, $0) } ?? .unavailable(.volume), config: config) }
+    }
+
+    private func beginBrightness(_ target: SliderTarget, _ config: Config) {
+        let v = Brightness.get(target)
+        lastTick = Int((v ?? 0) * 10)
+        if config.showHUD { hud.show(v.map { .level(target, $0) } ?? .unavailable(target), config: config) }
     }
 
     // MARK: Songs and videos
@@ -346,7 +392,7 @@ public final class Controller {
 
     private func change(_ v: Double, _ config: Config) {
         let ok: Bool
-        if activeTarget != .volume {
+        if activeTarget.isMedia {
             // Only preview here. Seeking on every frame would make playback stutter.
             guard let media else { return }
             media.moved = true
@@ -358,8 +404,8 @@ public final class Controller {
             ok = true
             native.move(to: v)
         } else {
-            ok = SystemVolume.set(v)
-            if config.showHUD { hud.show(ok ? .volume(v) : .noVolume, config: config) }
+            ok = activeTarget == .volume ? SystemVolume.set(v) : Brightness.set(activeTarget, v)
+            if config.showHUD { hud.show(ok ? .level(activeTarget, v) : .unavailable(activeTarget), config: config) }
         }
         let tick = v >= 1 ? 11 : v <= 0 ? -1 : Int(v * 10)
         if tick != lastTick {
@@ -386,7 +432,7 @@ public final class Controller {
             media.tapped = tap && media.target == .spotify && media.config.mode == .relative
                 && !media.caughtGlide
             if media.tapped { togglePlayback(media) } else if media.item != nil { release(media) }
-        } else if activeTarget == .volume,
+        } else if !activeTarget.isMedia,
                   !startGlide(from: engines[device]?.value ?? 0, velocity: velocity, settings.config), !usingNative {
             hud.hide(after: 0.7)
         }

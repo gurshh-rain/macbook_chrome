@@ -1,16 +1,21 @@
 import SwiftUI
 
 enum HUDContent: Equatable {
-    case volume(Double)
+    case level(SliderTarget, Double) // volume or brightness
     case media(icon: String, name: String, subtitle: String, position: Double, duration: Double)
     case message(String, icon: String)
 
-    static let noVolume = HUDContent.message("This output has no volume control",
-                                             icon: "speaker.badge.exclamationmark.fill")
+    static func unavailable(_ target: SliderTarget) -> HUDContent {
+        switch target {
+        case .screen: return .message("This screen’s brightness can’t be changed", icon: "sun.max.trianglebadge.exclamationmark.fill")
+        case .keyboard: return .message("No keyboard backlight found", icon: "keyboard")
+        default: return .message("This output has no volume control", icon: "speaker.badge.exclamationmark.fill")
+        }
+    }
 }
 
 final class HUDModel: ObservableObject {
-    @Published var content = HUDContent.volume(0)
+    @Published var content = HUDContent.level(.volume, 0)
     @Published var tint = Color.accentColor
     @Published var glass = HUDGlass.clear
     @Published var artwork: NSImage?
@@ -33,7 +38,7 @@ struct HUDView: View {
         let shape = RoundedRectangle(cornerRadius: size.height > 60 ? 20 : size.height / 2, style: .continuous)
         Group {
             switch model.content {
-            case .volume(let v): volume(v)
+            case .level(let target, let v): level(target, v)
             case .media(let icon, let name, let subtitle, let position, let duration):
                 media(icon, name, subtitle, position, duration)
             case .message(let text, let icon): message(text, icon)
@@ -46,10 +51,18 @@ struct HUDView: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private func volume(_ v: Double) -> some View {
+    private static func symbol(_ target: SliderTarget, _ v: Double) -> String {
+        switch target {
+        case .screen: return v < 0.5 ? "sun.min.fill" : "sun.max.fill"
+        case .keyboard: return v < 0.5 ? "light.min" : "light.max"
+        default: return v < 0.005 ? "speaker.slash.fill" : v < 0.34 ? "speaker.wave.1.fill"
+            : v < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
+        }
+    }
+
+    private func level(_ target: SliderTarget, _ v: Double) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: v < 0.005 ? "speaker.slash.fill" : v < 0.34 ? "speaker.wave.1.fill"
-                : v < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill")
+            Image(systemName: Self.symbol(target, v))
                 .font(.system(size: 17, weight: .medium)).frame(width: 26)
             bar(v)
             Text("\(Int((v * 100).rounded()))").font(.system(size: 14, weight: .semibold)).monospacedDigit()

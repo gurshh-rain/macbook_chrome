@@ -100,6 +100,49 @@ do {
     for edge in PadEdge.allCases { d.remove(on: edge) }
     check("the last strip stays", d.strips.count == 1)
 }
+do {
+    /// Plays frames 10 ms apart; nil is a lifted finger. Returns how many double taps were seen.
+    func taps(_ frames: [[Touch]], held: Bool = true, _ c: Config = base) -> Int {
+        var d = DoubleTap(), n = 0
+        for (i, f) in frames.enumerated() where d.process(touches: f, held: held, config: c, time: 50 + Double(i) * 0.01) { n += 1 }
+        return n
+    }
+    func tap(_ x: Double, _ y: Double, _ id: Int32, frames: Int = 6) -> [[Touch]] { Array(repeating: at(x, y, id: id), count: frames) }
+    func up(_ n: Int = 8) -> [[Touch]] { Array(repeating: [], count: n) }
+    let two = tap(0.5, 0.6, 1) + up() + tap(0.52, 0.61, 2) + up()
+    check("double tap in the middle", taps(two) == 1)
+    check("double tap: one tap is not enough", taps(tap(0.5, 0.6, 1) + up(60)) == 0)
+    check("double tap: too slow", taps(tap(0.5, 0.6, 1) + up(50) + tap(0.5, 0.6, 2) + up()) == 0)
+    check("double tap: long press", taps(tap(0.5, 0.6, 1) + up() + tap(0.5, 0.6, 2, frames: 40) + up()) == 0)
+    check("double tap: far apart", taps(tap(0.2, 0.6, 1) + up() + tap(0.8, 0.6, 2) + up()) == 0)
+    check("double tap: not on a strip", taps(tap(0.5, 0.1, 1) + up() + tap(0.5, 0.1, 2) + up()) == 0)
+    check("double tap: needs the key", taps(two, held: false) == 0)
+    let pair = Array(repeating: at(0.4, 0.6, id: 1) + at(0.6, 0.6, id: 2), count: 6)
+    check("double tap: two fingers ignored", taps(pair + up() + pair + up()) == 0)
+    let moving = (0..<6).map { at(0.4 + Double($0) * 0.02, 0.6) }
+    check("double tap: moving finger ignored", taps(moving + up() + moving + up()) == 0)
+    check("double tap: three taps count once", taps(two + tap(0.5, 0.6, 3) + up()) == 1)
+    var off = base; off.doubleTap = .off
+    check("double tap: turned off", taps(two, off) == 0)
+
+    let usual = Screenshot.shortcut(for: .screen, saved: nil)
+    check("screenshot: usual shortcut", usual?.key == 20 && usual?.flags == [.maskShift, .maskCommand])
+    let custom = Screenshot.shortcut(for: .area, saved: ["30": ["enabled": true, "value": ["parameters": [115, 1, 262144]]] as [String: Any]])
+    check("screenshot: changed shortcut", custom?.key == 1 && custom?.flags == .maskControl)
+    check("screenshot: shortcut turned off", Screenshot.shortcut(for: .screen, saved: ["28": ["enabled": false]]) == nil)
+}
+for target in [SliderTarget.screen, .keyboard] {
+    guard let original = Brightness.get(target) else { print("skip  \(target.rawValue) brightness"); continue }
+    let goal = original > 0.5 ? original - 0.1 : original + 0.1
+    let start = Date()
+    let set = Brightness.set(target, goal)
+    let ms = Int(Date().timeIntervalSince(start) * 1000)
+    usleep(700_000)
+    check("\(target.rawValue) brightness changes (\(ms) ms)", set && abs((Brightness.get(target) ?? -1) - goal) < 0.04)
+    Brightness.set(target, original)
+    usleep(700_000)
+    check("\(target.rawValue) brightness restored", abs((Brightness.get(target) ?? -1) - original) < 0.04)
+}
 if let original = SystemVolume.get() {
     // Nudge down only, then restore.
     let target = max(0, original - 0.1)
