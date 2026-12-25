@@ -1,0 +1,178 @@
+import AppKit
+
+/// A song or video, with its position at the time it was read.
+public struct MediaItem {
+    public var id: String
+    public var name: String
+    public var position: Double // seconds
+    public var duration: Double // seconds
+    var player: MediaPlayer
+}
+
+public enum MediaFailure: Error, Equatable {
+    case notRunning(String), notAllowed(String), nothingPlaying(String)
+    case javaScriptOff(String), unsupportedSite, noAnswer(String)
+
+    var message: String {
+        switch self {
+        case .notRunning(let app): return "\(app) isn’t open"
+        case .notAllowed(let app): return "Allow control of \(app) in Privacy & Security → Automation"
+        case .nothingPlaying(let app): return "Nothing to scrub in \(app)"
+        case .javaScriptOff(let app): return "\(app) needs a setting turned on. See this app’s Settings."
+        case .unsupportedSite: return "This site doesn’t allow scrubbing"
+        case .noAnswer(let app): return "\(app) didn’t answer"
+        }
+    }
+}
+
+/// Apps whose playback position can be read and set through their own AppleScript
+/// support. macOS asks the user once per app to allow it. Calls block, so keep them
+/// off the main thread.
+public struct MediaPlayer: Equatable {
+    enum Kind { case spotify, chromium, safari, quickTime }
+    let bundleID: String
+    let name: String
+    let kind: Kind
+
+    public static let spotify = MediaPlayer(bundleID: "com.spotify.client", name: "Spotify", kind: .spotify)
+    static let video = [
+        MediaPlayer(bundleID: "com.google.Chrome", name: "Google Chrome", kind: .chromium),
+        MediaPlayer(bundleID: "com.apple.Safari", name: "Safari", kind: .safari),
+        MediaPlayer(bundleID: "com.apple.QuickTimePlayerX", name: "QuickTime Player", kind: .quickTime),
+        MediaPlayer(bundleID: "com.microsoft.edgemac", name: "Microsoft Edge", kind: .chromium),
+        MediaPlayer(bundleID: "com.brave.Browser", name: "Brave", kind: .chromium),
+        MediaPlayer(bundleID: "com.vivaldi.Vivaldi", name: "Vivaldi", kind: .chromium),
+    ]
+
+    var isRunning: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+    }
+
+    /// The app in front if it can play video, otherwise every open one that can.
+    static func videoCandidates() -> [MediaPlayer] {
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        if let player = video.first(where: { $0.bundleID == front }) { return [player] }
+        return video.filter(\.isRunning)
+    }
+
+    static func firstItem(in players: [MediaPlayer]) -> Result<MediaItem, MediaFailure> {
+        var failure = MediaFailure.nothingPlaying("any open browser")
+        for player in players {
+            switch player.current() {
+            case .success(let item): return .success(item)
+            case .failure(.nothingPlaying): continue
+            case .failure(let f): failure = f
+            }
+        }
+        return .failure(failure)
+    }
+
+    // MARK: Reading and seeking
+
+    public func current() -> Result<MediaItem, MediaFailure> {
+        guard isRunning else { return .failure(.notRunning(name)) }
+        let output: String
+        switch kind {
+        case .spotify:
+            output = """
+                if player state is stopped then return ""
+                set t to current track
+                return (id of t) & linefeed & (round (player position * 1000)) & linefeed & (duration of t) & linefeed & (name of t)
+                """
+        case .quickTime:
+            output = """
+                if (count of documents) is 0 then return ""
+                set d to document 1
+                return (name of d) & linefeed & (round ((current time of d) * 1000)) & linefeed & (round ((duration of d) * 1000)) & linefeed & (name of d)
+                """
+        case .chromium, .safari: output = runJavaScript
+        }
+        return run(output, [Self.readScript]).flatMap { text in
+            if text == "unsupported" { return .failure(.unsupportedSite) }
+            let parts = text.split(separator: "\n", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 4, let position = Double(parts[1]), let duration = Double(parts[2]), duration > 0
+            else { return .failure(.nothingPlaying(name)) }
+            return .success(MediaItem(id: parts[0], name: parts[3], position: position / 1000,
+                                      duration: duration / 1000, player: self))
+        }
+    }
+
+    /// Does nothing if a different song or page is showing by now.
+    static func seek(_ item: MediaItem, to seconds: Double) {
+        // Stop just short of the end, so a full swipe doesn't skip to the next one.
+        let ms = Int(min(max(0, seconds), max(0, item.duration - 1)) * 1000)
+        let player = item.player
+        switch player.kind {
+        case .spotify:
+            _ = player.run("if (id of current track) is (item 1 of argv) then set player position to ((item 2 of argv) as integer) / 1000",
+                           [item.id, String(ms)])
+        case .quickTime:
+            _ = player.run("if (name of document 1) is (item 1 of argv) then set current time of document 1 to ((item 2 of argv) as integer) / 1000",
+                           [item.id, String(ms)])
+        case .chromium, .safari:
+            _ = player.run(player.runJavaScript, [seekScript(id: item.id, milliseconds: ms)])
+        }
+    }
+
+    // MARK: Browser scripts
+
+    /// Picks the page's main video: a playing one if there is any, then the largest.
+    private static let findVideo = """
+        const area = v => { const r = v.getBoundingClientRect(); return r.width * r.height; };
+        const v = [...document.querySelectorAll('video')]
+            .filter(v => isFinite(v.duration) && v.duration > 0)
+            .sort((a, b) => (a.paused - b.paused) || (area(b) - area(a)))[0];
+        """
+
+    // Netflix's player crashes when its video is moved from outside.
+    public static let readScript = """
+        (() => { if (/(^|\\.)netflix\\.com$/.test(location.hostname)) return 'unsupported';
+        \(findVideo)
+        if (!v) return '';
+        return [location.href, Math.round(v.currentTime * 1000), Math.round(v.duration * 1000),
+                document.title.replace(/\\s+/g, ' ')].join('\\n'); })()
+        """
+
+    public static func seekScript(id: String, milliseconds: Int) -> String {
+        let quoted = (try? JSONEncoder().encode(id)).map { String(decoding: $0, as: UTF8.self) } ?? "''"
+        return """
+            (() => { if (location.href !== \(quoted)) return '';
+            \(findVideo)
+            if (v) v.currentTime = \(milliseconds) / 1000;
+            return ''; })()
+            """
+    }
+
+    private var runJavaScript: String {
+        kind == .safari
+            ? "if (count of windows) is 0 then return \"\"\nreturn do JavaScript (item 1 of argv) in current tab of front window"
+            : "if (count of windows) is 0 then return \"\"\nreturn execute (active tab of front window) javascript (item 1 of argv)"
+    }
+
+    // MARK: osascript
+
+    /// Runs in a helper process so a stuck player or permission prompt can be given up
+    /// on; the in-process Apple event calls can block forever.
+    private func run(_ body: String, _ arguments: [String]) -> Result<String, MediaFailure> {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", "on run argv\ntell application id \"\(bundleID)\"\n\(body)\nend tell\nend run"] + arguments
+        let out = Pipe(), err = Pipe()
+        process.standardOutput = out
+        process.standardError = err
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+        guard (try? process.run()) != nil else { return .failure(.noAnswer(name)) }
+        // Long enough to answer the permission prompt the first time.
+        if done.wait(timeout: .now() + 20) == .timedOut {
+            process.terminate()
+            return .failure(.noAnswer(name))
+        }
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        if process.terminationStatus == 0 { return .success(text.trimmingCharacters(in: .newlines)) }
+        let error = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        if error.contains("-1743") { return .failure(.notAllowed(name)) }
+        if error.contains("JavaScript") { return .failure(.javaScriptOff(name)) }
+        return .failure(.nothingPlaying(name))
+    }
+}

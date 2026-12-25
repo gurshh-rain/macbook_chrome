@@ -1,0 +1,164 @@
+// Run with: swift run Checks
+import Foundation
+import JavaScriptCore
+import PadSliderKit
+
+var failures = 0
+func check(_ name: String, _ ok: Bool) {
+    print(ok ? "ok    \(name)" : "FAIL  \(name)")
+    if !ok { failures += 1 }
+}
+func near(_ events: [SliderEvent], _ v: Double) -> Bool {
+    if case .changed(let x)? = events.last { return abs(x - v) < 0.001 }
+    return false
+}
+func at(_ x: Double, _ y: Double, id: Int32 = 1) -> [Touch] { [Touch(id: id, x: x, y: y)] }
+
+let base = Config()
+func run(_ e: inout SliderEngine, _ t: [Touch], held: Bool = true, _ c: Config = base) -> [SliderEvent] {
+    e.process(touches: t, held: held, config: c) { 0.5 }
+}
+
+do {
+    var e = SliderEngine()
+    check("no key: nothing happens", run(&e, at(0.5, 0.1), held: false).isEmpty)
+    check("key pressed with finger in strip: begins", run(&e, at(0.5, 0.1)) == [.began])
+    check("drag right 20%: volume +20%", near(run(&e, at(0.7, 0.1)), 0.7))
+    check("finger may leave strip mid-slide", near(run(&e, at(0.6, 0.9)), 0.6))
+    check("key released: ends", run(&e, at(0.6, 0.9), held: false) == [.ended])
+}
+do {
+    var e = SliderEngine()
+    check("landing outside strip: ignored", run(&e, at(0.5, 0.6)).isEmpty)
+    check("wandering into strip: ignored", run(&e, at(0.5, 0.1)).isEmpty)
+    _ = run(&e, [])
+    check("new touch in strip: begins", run(&e, at(0.5, 0.1, id: 2)) == [.began])
+    check("finger lifted: ends", run(&e, []) == [.ended])
+}
+do {
+    var e = SliderEngine()
+    check("two fingers: ignored", run(&e, at(0.4, 0.1) + at(0.6, 0.1, id: 2)).isEmpty)
+}
+do {
+    var c = base; c.sensitivity = 3
+    var e = SliderEngine()
+    _ = run(&e, at(0.1, 0.1), c)
+    check("clamps at 100%", near(run(&e, at(0.9, 0.1), c), 1))
+    check("responds at once after clamping", near(run(&e, at(0.8, 0.1), c), 0.7))
+}
+do {
+    var c = base; c.mode = .absolute
+    var e = SliderEngine()
+    check("jump mode: middle = 50%", near(run(&e, at(0.5, 0.1), c), 0.5))
+    check("jump mode: left end = 0%", near(run(&e, at(0.03, 0.1), c), 0))
+}
+do {
+    var c = base; c.edge = .right; c.inverted = true
+    var e = SliderEngine()
+    check("right edge: begins", run(&e, at(0.95, 0.5), c) == [.began])
+    check("right edge reversed: up lowers", near(run(&e, at(0.95, 0.7), c), 0.3))
+}
+do {
+    let suite = "PadSliderChecks"
+    let d = UserDefaults(suiteName: suite)!
+    let s = Settings(defaults: d)
+    s.config.zoneSize = 0.4; s.config.modifiers = [.control, .option]
+    check("settings survive relaunch", Settings(defaults: d).config == s.config)
+    // Settings from before haptic strength existed must not be reset.
+    var old = try! JSONSerialization.jsonObject(with: d.data(forKey: "config")!) as! [String: Any]
+    old["hapticStrength"] = nil
+    old["target"] = nil
+    d.set(try! JSONSerialization.data(withJSONObject: old), forKey: "config")
+    let upgraded = Settings(defaults: d).config
+    check("older settings still load", upgraded.zoneSize == 0.4 && upgraded.hapticStrength == .medium && upgraded.target == .volume)
+    d.removePersistentDomain(forName: suite)
+}
+if let original = SystemVolume.get() {
+    // Nudge down only, then restore.
+    let target = max(0, original - 0.1)
+    check("set system volume", SystemVolume.set(target) && abs((SystemVolume.get() ?? -1) - target) < 0.04)
+    SystemVolume.set(original)
+    check("restore system volume", abs((SystemVolume.get() ?? -1) - original) < 0.04)
+} else {
+    print("skip  current output has no volume control")
+}
+if let original = SystemVolume.get(), NativeVolume.isAvailable {
+    // Same calls a slide makes, kept at low volume, then restored.
+    func wait(_ t: Double) { RunLoop.main.run(until: Date().addingTimeInterval(t)) }
+    /// Seconds until the volume first arrives at `v`; nil if it doesn't, or doesn't stay.
+    func arrival(_ v: Double) -> Double? {
+        let start = Date()
+        var at: Double?
+        while Date().timeIntervalSince(start) < 1.3 {
+            let there = abs((SystemVolume.get() ?? -1) - v) < 0.009
+            if there, at == nil { at = Date().timeIntervalSince(start) } else if !there { at = nil }
+            wait(0.01)
+        }
+        return at
+    }
+    func report(_ name: String, _ t: Double?) {
+        check("system bar: \(name) (\(t.map { "\(Int($0 * 1000)) ms behind" } ?? "never settled"))", (t ?? 9) < 0.4)
+    }
+    SystemVolume.set(0.1)
+    wait(0.3)
+    let native = NativeVolume()
+    native.begin(volume: 0.1)
+    for i in 1...20 { native.move(to: 0.1 + Double(i) * 0.01); wait(0.008) }
+    report("fast slide up", arrival(0.3))
+    for i in 1...20 { native.move(to: 0.3 - Double(i) * 0.015); wait(0.008) }
+    report("fast slide down to 0", arrival(0))
+    native.begin(volume: 0)
+    native.move(to: 0.25)
+    report("jump from 0", arrival(0.25))
+    SystemVolume.set(0.02)
+    SystemVolume.set(original)
+    check("restore system volume again", abs((SystemVolume.get() ?? -1) - original) < 0.04)
+} else {
+    print("skip  system-bar steps (needs Accessibility permission and a volume control)")
+}
+do {
+    var e = SliderEngine()
+    _ = run(&e, at(0.4, 0.1))
+    _ = run(&e, at(0.5, 0.1))
+    check("late start value keeps earlier movement", abs(e.rebase(from: 0.2, config: base) - 0.3) < 0.001)
+    check("slide continues from there", near(run(&e, at(0.6, 0.1)), 0.4))
+}
+do {
+    // The browser scripts, run against a stand-in page.
+    let js = JSContext()!
+    js.evaluateScript("""
+        var video = (paused, size, t, d) => ({paused, currentTime: t, duration: d,
+            getBoundingClientRect: () => ({width: size, height: size})});
+        var ad = video(true, 900, 0, 30), main = video(false, 500, 61.5, 240), live = video(false, 999, 5, Infinity);
+        var document = {title: 'My  \\n video', querySelectorAll: () => [ad, live, main]};
+        var location = {href: 'https://www.youtube.com/watch?v="x"', hostname: 'www.youtube.com'};
+        """)
+    let read = js.evaluateScript(MediaPlayer.readScript)?.toString() ?? ""
+    check("video: finds the one playing", read == "https://www.youtube.com/watch?v=\"x\"\n61500\n240000\nMy video")
+    js.evaluateScript(MediaPlayer.seekScript(id: "https://other", milliseconds: 1000))
+    check("video: page changed, no jump", js.evaluateScript("main.currentTime")?.toDouble() == 61.5)
+    js.evaluateScript(MediaPlayer.seekScript(id: "https://www.youtube.com/watch?v=\"x\"", milliseconds: 90500))
+    check("video: jumps", js.evaluateScript("main.currentTime")?.toDouble() == 90.5)
+    js.evaluateScript("location.hostname = 'www.netflix.com'")
+    check("video: Netflix left alone", js.evaluateScript(MediaPlayer.readScript)?.toString() == "unsupported")
+}
+// Read-only, so running the checks never disturbs the music.
+let started = Date()
+switch MediaPlayer.spotify.current() {
+case .success(let s):
+    print("      Spotify: \(s.position) of \(s.duration) s, answered in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+    check("Spotify song times make sense", s.duration > 5 && s.position >= 0 && s.position <= s.duration + 1)
+case .failure(let f): print("skip  Spotify (\(f))")
+}
+do {
+    let pad = Trackpad { _, _ in }
+    let n = pad.start(includeExternal: true)
+    check("trackpad starts (\(n) device)", n > 0)
+    for s in HapticStrength.allCases {
+        check("haptic tick: \(s.rawValue)", pad.tick(s))
+        usleep(300_000)
+    }
+    pad.stop()
+}
+print(failures == 0 ? "\nAll checks passed" : "\n\(failures) failed")
+exit(failures == 0 ? 0 : 1)

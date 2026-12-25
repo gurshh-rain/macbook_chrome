@@ -1,0 +1,104 @@
+/// One finger on the pad. Coordinates are 0...1 with the origin at the bottom left.
+public struct Touch {
+    public var id: Int32
+    public var x: Double
+    public var y: Double
+    public init(id: Int32, x: Double, y: Double) { self.id = id; self.x = x; self.y = y }
+}
+
+public enum SliderEvent: Equatable {
+    case began
+    case changed(Double)
+    case ended
+}
+
+/// Turns touch frames into slider events. No hardware or system calls in here.
+public struct SliderEngine {
+    private var wasHeld = false
+    private var seen: Set<Int32> = []
+    private var eligible: Set<Int32> = []
+    private var activeID: Int32?
+    private var lastPosition = 0.0
+    private var value = 0.0
+    /// Relative movement since the slide began, not clamped. Kept after it ends.
+    public private(set) var travel = 0.0
+
+    public init() {}
+    public var isActive: Bool { activeID != nil }
+
+    public mutating func process(touches: [Touch], held: Bool, config: Config,
+                                 currentVolume: () -> Double) -> [SliderEvent] {
+        defer { wasHeld = held; seen = Set(touches.map(\.id)) }
+
+        guard held else {
+            eligible = []
+            return end()
+        }
+
+        // A finger counts if it is in the strip when it lands, or when the key goes down.
+        // Fingers that merely wander into the strip do not.
+        eligible.formIntersection(touches.map(\.id))
+        for t in touches where !wasHeld || !seen.contains(t.id) {
+            if Self.inZone(t, config) { eligible.insert(t.id) }
+        }
+
+        if let id = activeID {
+            guard let t = touches.first(where: { $0.id == id }) else { return end() }
+            return move(to: Self.position(t, config), config)
+        }
+
+        // Single finger only, so modifier + two-finger scroll keeps working.
+        guard touches.count == 1, let t = touches.first, eligible.contains(t.id) else { return [] }
+        activeID = t.id
+        lastPosition = Self.position(t, config)
+        value = currentVolume()
+        travel = 0
+        if config.mode == .absolute {
+            value = Self.absolute(lastPosition)
+            return [.began, .changed(value)]
+        }
+        return [.began]
+    }
+
+    /// Supplies the real starting value when it only became known after the slide began.
+    /// Movement made in the meantime is kept.
+    public mutating func rebase(from start: Double, config: Config) -> Double {
+        if config.mode == .relative { value = min(1, max(0, start + travel)) }
+        return value
+    }
+
+    public mutating func end() -> [SliderEvent] {
+        guard activeID != nil else { return [] }
+        activeID = nil
+        return [.ended]
+    }
+
+    private mutating func move(to p: Double, _ config: Config) -> [SliderEvent] {
+        guard p != lastPosition else { return [] }
+        travel += (p - lastPosition) * config.sensitivity
+        let new = config.mode == .absolute
+            ? Self.absolute(p)
+            : min(1, max(0, value + (p - lastPosition) * config.sensitivity))
+        lastPosition = p
+        guard new != value else { return [] }
+        value = new
+        return [.changed(new)]
+    }
+
+    static func inZone(_ t: Touch, _ c: Config) -> Bool {
+        switch c.edge {
+        case .bottom: return t.y <= c.zoneSize
+        case .top: return t.y >= 1 - c.zoneSize
+        case .left: return t.x <= c.zoneSize
+        case .right: return t.x >= 1 - c.zoneSize
+        }
+    }
+
+    static func position(_ t: Touch, _ c: Config) -> Double {
+        let p = c.edge.isHorizontal ? t.x : t.y
+        return c.inverted ? 1 - p : p
+    }
+
+    /// Small margins at each end so 0% and 100% are easy to reach.
+    static func absolute(_ p: Double) -> Double { min(1, max(0, (p - 0.06) / 0.88)) }
+}
