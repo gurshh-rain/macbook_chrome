@@ -4,6 +4,7 @@ enum HUDContent: Equatable {
     case level(SliderTarget, Double) // volume or brightness
     case media(icon: String, name: String, subtitle: String, position: Double, duration: Double)
     case message(String, icon: String)
+    case diff(DiffStep, index: Int, count: Int)
 
     static func unavailable(_ target: SliderTarget) -> HUDContent {
         switch target {
@@ -47,6 +48,7 @@ struct HUDView: View {
 
     static func size(for content: HUDContent) -> CGSize {
         if case .media = content { return CGSize(width: 340, height: 80) }
+        if case .diff = content { return CGSize(width: 600, height: 272) }
         return CGSize(width: 300, height: 56)
     }
 
@@ -59,6 +61,7 @@ struct HUDView: View {
             case .media(let icon, let name, let subtitle, let position, let duration):
                 media(icon, name, subtitle, position, duration)
             case .message(let text, let icon): message(text, icon)
+            case .diff(let step, let index, let count): diff(step, index, count)
             }
         }
         .legibleOnGlass()
@@ -126,6 +129,36 @@ struct HUDView: View {
         }
         .frame(width: 56, height: 56)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func diff(_ step: DiffStep, _ index: Int, _ count: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(verbatim: (step.file as NSString).lastPathComponent).font(.system(size: 13, weight: .semibold))
+                Text(verbatim: step.isNew ? "new file" : "line \(step.line)")
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
+                Spacer(minLength: 8)
+                Text(verbatim: "\(index + 1) / \(count)").font(.system(size: 11, weight: .medium)).monospacedDigit()
+            }
+            .lineLimit(1)
+            bar(count > 1 ? Double(index) / Double(count - 1) : 1)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(step.lines.enumerated()), id: \.offset) { _, line in
+                    let color: Color = line.kind == .added ? .green : line.kind == .removed ? .red : .clear
+                    Text(verbatim: (line.kind == .added ? "+ " : line.kind == .removed ? "- " : "  ")
+                        + line.text.replacingOccurrences(of: "\t", with: "    "))
+                        .font(.system(size: 11, design: .monospaced)).lineLimit(1)
+                        .foregroundStyle(.white.opacity(line.kind == .same ? 0.65 : 1))
+                        .padding(.horizontal, 8)
+                        .frame(maxWidth: .infinity, minHeight: 16, maxHeight: 16, alignment: .leading)
+                        .background(color.opacity(0.28))
+                }
+                Spacer(minLength: 0)
+            }
+            .background(.black.opacity(0.55)) // code has to be readable over anything
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .padding(16)
     }
 
     private func message(_ text: String, _ icon: String) -> some View {

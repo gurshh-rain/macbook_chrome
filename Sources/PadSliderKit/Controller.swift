@@ -45,6 +45,8 @@ public final class Controller {
     private var lastTick = 0
     private var lastLevel: Double? // last volume or brightness set in this slide
     private var media: MediaSlide?
+    private var diff: Diff?
+    private var diffPosition = 0.0 // kept, so the next slide goes on from there
     private var glide: Glide?
     private var glideTimer: Timer?
     private var artworkURL: URL? // cover the bar should be showing
@@ -144,7 +146,7 @@ public final class Controller {
         let events = engine.process(touches: touches, held: held, config: config, time: time) { target in
             guard !target.isMedia else { return 0.5 } // corrected by rebase
             let gliding = self.activeTarget == target ? self.glide?.value : nil
-            return gliding ?? Self.level(of: target) ?? 0
+            return gliding ?? (target == .diff ? self.diffPosition : Self.level(of: target)) ?? 0
         }
         engines[device] = engine
         for event in events {
@@ -207,6 +209,7 @@ public final class Controller {
         usingNative = false
         if target.isMedia { beginMedia(device, config, caught) }
         else if target == .volume { beginVolume(config) }
+        else if target == .diff { beginDiff(config) }
         else { beginBrightness(target, config) }
         // Never leave the cursor frozen if the trackpad goes quiet mid-slide.
         watchdog = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -231,6 +234,44 @@ public final class Controller {
         lastTick = Int((v ?? 0) * 10)
         if config.showHUD { hud.show(v.map { .level(target, $0) } ?? .unavailable(target), config: config) }
     }
+
+    // MARK: Code changes
+
+    private func beginDiff(_ config: Config) {
+        showDiff(config)
+        let began = Date()
+        mediaQueue.async {
+            let result = Diff.load()
+            DispatchQueue.main.async {
+                let isNews = (try? result.get()) != self.diff || self.diff == nil
+                self.diff = try? result.get()
+                // Drop answers for an older slide, or ones held up by a permission prompt.
+                guard isNews, self.activeTarget == .diff, Date().timeIntervalSince(began) < 3 else { return }
+                if case .failure(let failure) = result {
+                    self.hud.show(.message(failure == .noProject ? "No Claude Code project with git found" : "Git didn’t answer",
+                                           icon: "exclamationmark.triangle.fill"), config: config)
+                } else {
+                    self.showDiff(config)
+                }
+                if self.activeDevice == nil, self.glide == nil { self.hud.hide(after: self.hideDelay) }
+            }
+        }
+    }
+
+    /// Shown even with the bar turned off, as there is nothing else to this slider.
+    private func showDiff(_ config: Config) {
+        guard let diff else {
+            return hud.show(.message("Looking for changes…", icon: SliderTarget.diff.symbol), config: config)
+        }
+        guard !diff.steps.isEmpty else {
+            return hud.show(.message("No uncommitted changes in \(diff.project)", icon: "checkmark.circle.fill"), config: config)
+        }
+        let i = Diff.index(diffPosition, of: diff.steps.count)
+        hud.show(.diff(diff.steps[i], index: i, count: diff.steps.count), config: config)
+    }
+
+    /// Code takes longer to read than a volume.
+    private var hideDelay: Double { activeTarget == .diff ? 1.5 : 0.7 }
 
     // MARK: Songs and videos
 
@@ -379,7 +420,7 @@ public final class Controller {
         glideTimer?.invalidate()
         glideTimer = nil
         glide = nil
-        if let media { commit(media) } else if !usingNative { hud.hide(after: 0.7) }
+        if let media { commit(media) } else if !usingNative { hud.hide(after: hideDelay) }
     }
 
     /// A new touch stops the glide. Returns the song or video at the time it had reached.
@@ -413,11 +454,17 @@ public final class Controller {
         } else if usingNative {
             ok = true
             native.move(to: v)
+        } else if activeTarget == .diff {
+            diffPosition = v
+            ok = diff?.steps.isEmpty == false
+            if ok { showDiff(config) }
         } else {
             ok = activeTarget == .volume ? SystemVolume.set(v) : Brightness.set(activeTarget, v)
             if config.showHUD { hud.show(ok ? .level(activeTarget, v) : .unavailable(activeTarget), config: config) }
         }
-        let tick = v >= 1 ? 11 : v <= 0 ? -1 : Int(v * 10)
+        // One tick per change of code, or else one every 10%.
+        let tick = activeTarget == .diff ? Diff.index(v, of: diff?.steps.count ?? 0)
+            : v >= 1 ? 11 : v <= 0 ? -1 : Int(v * 10)
         if tick != lastTick {
             lastTick = tick
             // Fall back to the gentler public API if the actuator is unavailable.
@@ -444,7 +491,7 @@ public final class Controller {
             if media.tapped { togglePlayback(media) } else if media.item != nil { release(media) }
         } else if !activeTarget.isMedia,
                   !startGlide(from: engines[device]?.value ?? 0, velocity: velocity, settings.config), !usingNative {
-            hud.hide(after: 0.7)
+            hud.hide(after: hideDelay)
         }
     }
 }

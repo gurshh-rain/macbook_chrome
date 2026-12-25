@@ -1,7 +1,8 @@
 # Chrome
 
 A Mac menu bar app that turns the edges of your trackpad into sliders. Hold **fn** and
-slide along an edge to change the volume, move through a Spotify song, or scrub a video.
+slide along an edge to change the volume, move through a Spotify song, scrub a video, or
+flick through code changes.
 
 This app is not related to the Google Chrome browser.
 
@@ -11,6 +12,8 @@ This app is not related to the Google Chrome browser.
 
 - Up to four sliders, one on each edge, for volume, Spotify, video, or the brightness
   of the screen or keyboard
+- A diff slider that flicks through the uncommitted changes in your latest Claude Code
+  project. It only reads, and needs git
 - Double-tap the middle of the trackpad for a screenshot
 - Tap a Spotify slider to play or pause
 - At the start of a song, slide back again to go to the previous one
@@ -43,8 +46,9 @@ Needs Apple's Command Line Tools (`xcode-select --install`).
 
 | For | What to allow |
 | --- | --- |
-| The macOS volume bar, ignoring clicks while sliding | Accessibility |
+| The macOS volume bar, ignoring clicks while sliding, screenshots | Accessibility |
 | Spotify, QuickTime and browser video | Automation (macOS asks the first time) |
+| Code changes in a project on your Desktop or in Documents | Access to that folder (macOS asks the first time) |
 | Video in Google Chrome | View → Developer → Allow JavaScript from Apple Events |
 | Video in Safari | Settings → Developer → Allow JavaScript from Apple Events |
 

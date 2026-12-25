@@ -30,7 +30,7 @@ final class SystemState: ObservableObject {
 }
 
 public struct SettingsView: View {
-    static let size = CGSize(width: 520, height: 820)
+    static let size = CGSize(width: 520, height: 856)
     @ObservedObject var settings: Settings
     @ObservedObject var system: SystemState
     @ObservedObject var updater: Updater
@@ -167,6 +167,9 @@ public struct SettingsView: View {
             Notice(icon: "sun.max.fill", text: "Slide to change the brightness of the screen.") {}
         case .keyboard:
             Notice(icon: "light.max", text: "Slide to change the brightness of the keyboard’s backlight.") {}
+        case .diff:
+            Notice(icon: "plus.forwardslash.minus",
+                   text: "Slide through the uncommitted changes in your latest Claude Code project.") {}
         }
     }
 

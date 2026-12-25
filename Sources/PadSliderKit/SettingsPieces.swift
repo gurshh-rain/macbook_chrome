@@ -210,7 +210,7 @@ struct TargetPicker: View {
     @Namespace private var namespace
 
     var body: some View {
-        HStack(spacing: 6) {
+        LazyVGrid(columns: Array(repeating: GridItem(spacing: 6), count: 3), spacing: 6) {
             ForEach(SliderTarget.allCases, id: \.self) { target in
                 let selected = selection == target
                 Button { selection = target } label: {

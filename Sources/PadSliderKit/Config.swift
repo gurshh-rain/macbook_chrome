@@ -34,7 +34,7 @@ public enum SlideMode: String, Codable, CaseIterable {
 }
 
 public enum SliderTarget: String, Codable, CaseIterable {
-    case volume, spotify, video, screen, keyboard
+    case volume, spotify, video, screen, keyboard, diff
 
     var title: String {
         switch self {
@@ -43,11 +43,12 @@ public enum SliderTarget: String, Codable, CaseIterable {
         case .video: return "Video"
         case .screen: return "Screen"
         case .keyboard: return "Keyboard"
+        case .diff: return "Diff"
         }
     }
 
     /// For the menu, where there is room to say what is meant.
-    var menuTitle: String { isBrightness ? "\(title) Brightness" : title }
+    var menuTitle: String { isBrightness ? "\(title) Brightness" : self == .diff ? "Code Changes" : title }
 
     var isMedia: Bool { self == .spotify || self == .video }
     var isBrightness: Bool { self == .screen || self == .keyboard }
@@ -59,6 +60,7 @@ public enum SliderTarget: String, Codable, CaseIterable {
         case .video: return "play.rectangle.fill"
         case .screen: return "sun.max.fill"
         case .keyboard: return "light.max"
+        case .diff: return "plus.forwardslash.minus"
         }
     }
 }

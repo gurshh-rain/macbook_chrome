@@ -101,6 +101,33 @@ do {
     check("the last strip stays", d.strips.count == 1)
 }
 do {
+    let text = """
+    diff --git a/a b.txt b/a b.txt
+    --- a/a b.txt\t
+    +++ b/a b.txt\t
+    @@ -1,3 +1,3 @@ heading
+     keep
+    --- not a file name
+    +++ nor this
+     keep
+    @@ -20 +20,14 @@
+    -old
+    \((1...14).map { "+new \($0)" }.joined(separator: "\n"))
+    \\ No newline at end of file
+    diff --git a/gone.txt b/gone.txt
+    deleted file mode 100644
+    --- a/gone.txt
+    +++ /dev/null
+    @@ -1 +0,0 @@
+    -bye
+    """
+    let s = Diff.parse(text)
+    check("diff: finds every change", s.map(\.file) == ["a b.txt", "a b.txt", "a b.txt", "gone.txt"])
+    check("diff: lines that look like headers", s.first?.lines.map(\.kind) == [.same, .removed, .added, .same])
+    check("diff: long changes are split", s.count == 4 && s[1].lines.count == 12 && s[2].lines.count == 3 && s[2].line == 31)
+    check("diff: slider reaches first and last", Diff.index(0, of: 7) == 0 && Diff.index(1, of: 7) == 6 && Diff.index(0.5, of: 0) == 0)
+}
+do {
     /// Plays frames 10 ms apart; nil is a lifted finger. Returns how many double taps were seen.
     func taps(_ frames: [[Touch]], held: Bool = true, _ c: Config = base) -> Int {
         var d = DoubleTap(), n = 0
