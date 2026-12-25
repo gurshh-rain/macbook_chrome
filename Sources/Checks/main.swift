@@ -156,6 +156,24 @@ do {
     check("slide continues from there", near(run(&e, at(0.6, 0.1)), 0.4))
 }
 do {
+    /// Slides through `xs` in a song of 200 s that was `start` seconds in.
+    func back(_ xs: [Double], start: Double, _ c: Config = base) -> Bool {
+        var e = SliderEngine()
+        _ = run(&e, at(xs[0], 0.1), c)
+        _ = e.rebase(from: start / 200, config: c)
+        for x in xs.dropFirst() { _ = run(&e, at(x, 0.1), c) }
+        return e.pullsBeforeStart(from: start, config: c)
+    }
+    check("at 0:00, sliding back: previous song", back([0.5, 0.4], start: 0))
+    check("just after 0:00: still previous song", back([0.5, 0.4], start: 2))
+    check("mid-song, sliding back to 0:00: same song", !back([0.5, 0.1], start: 20))
+    check("at 0:00, a small nudge: same song", !back([0.5, 0.47], start: 0))
+    check("at 0:00, sliding forward: same song", !back([0.5, 0.6], start: 0))
+    check("back, then forward again: same song", !back([0.5, 0.4, 0.45], start: 0))
+    var jump = base; jump.mode = .absolute
+    check("jump mode: never changes song", !back([0.5, 0.01], start: 0, jump))
+}
+do {
     func slide(_ xs: [Double]) -> Double { // one frame every 8 ms, then lift
         var e = SliderEngine()
         var t = 100.0
@@ -189,6 +207,21 @@ do {
     var end = Glide(value: 0.9, velocity: 3, config: base)!
     while end.step(1.0 / 60) {}
     check("glide stops at 100%", end.value == 1)
+}
+do {
+    let source = "https://github.com/a/b/releases/download/"
+    func release(_ url: String, _ name: String = "Chrome-1.2.zip") -> Release? {
+        Release(json: Data("""
+            {"tag_name": "v1.2", "assets": [{"name": "notes.txt", "browser_download_url": "\(source)v1.2/notes.txt"},
+             {"name": "\(name)", "browser_download_url": "\(url)", "digest": "sha256:ab12"}]}
+            """.utf8), source: source)
+    }
+    let r = release(source + "v1.2/Chrome-1.2.zip")
+    check("update: reads the release", r?.version == "1.2" && r?.sha256 == "ab12" && r?.download.lastPathComponent == "Chrome-1.2.zip")
+    check("update: other download sites refused", release("https://example.com/Chrome-1.2.zip") == nil)
+    check("update: release without the app ignored", release(source + "v1.2/x.zip", "Source.zip") == nil)
+    check("update: newer versions", Release.isNewer("1.1", than: "1.0") && Release.isNewer("1.10", than: "1.9") && Release.isNewer("2", than: "1.9.9"))
+    check("update: same or older versions", !Release.isNewer("1.0", than: "1.0.0") && !Release.isNewer("1.0", than: "1.1"))
 }
 do {
     // The browser scripts, run against a stand-in page.

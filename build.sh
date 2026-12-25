@@ -21,8 +21,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>Chrome</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>1.1</string>
+    <key>CFBundleVersion</key><string>2</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSAppleEventsUsageDescription</key><string>Lets the trackpad slider read and change where you are in a song or video.</string>
@@ -31,9 +31,9 @@ PLIST
 xattr -cr "$APP"
 codesign --force --sign - "$APP"
 codesign --verify --strict "$APP"
-rm -rf build/Chrome.app
-mkdir -p build
-ditto "$APP" build/Chrome.app
+# Update the app in place. Recreating it can leave ghost copies in Spotlight.
+mkdir -p build/Chrome.app
+rsync -a --delete "$APP/" build/Chrome.app/
 echo "Built build/Chrome.app"
 
 if [[ "${1:-}" == "--install" ]]; then
@@ -44,8 +44,8 @@ if [[ "${1:-}" == "--install" ]]; then
     fi
     # Exact name match: Google Chrome's process is called "Google Chrome".
     pkill -x Chrome && sleep 1 || true
-    rm -rf "$DEST"
-    ditto "$APP" /Applications/Chrome.app
+    mkdir -p "$DEST"
+    rsync -a --delete "$APP/" "$DEST/"
     open /Applications/Chrome.app
     echo "Installed and opened /Applications/Chrome.app"
 fi

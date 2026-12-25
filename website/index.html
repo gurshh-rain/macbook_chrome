@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chrome: sliders on your trackpad</title>
+<meta name="description" content="A Mac menu bar app that turns the edges of your trackpad into sliders for volume, Spotify and video.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="fonts.css?v=6">
+<link rel="stylesheet" href="style.css?v=6">
+<script src="script.js?v=6" defer></script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true"><symbol id="speaker" viewBox="0 0 11 11"><path d="M3 1h1v1h-1zM2 2h2v1h-2zM7 2h1v1h-1zM0 3h4v1h-4zM5 3h1v1h-1zM8 3h1v1h-1zM0 4h4v1h-4zM6 4h1v1h-1zM8 4h1v1h-1zM0 5h4v1h-4zM6 5h1v1h-1zM8 5h1v1h-1zM0 6h4v1h-4zM6 6h1v1h-1zM8 6h1v1h-1zM0 7h4v1h-4zM5 7h1v1h-1zM8 7h1v1h-1zM2 8h2v1h-2zM7 8h1v1h-1zM3 9h1v1h-1z"/></symbol><symbol id="note" viewBox="0 0 11 11"><path d="M4 1h6v1h-6zM4 2h6v1h-6zM4 3h1v1h-1zM9 3h1v1h-1zM4 4h1v1h-1zM9 4h1v1h-1zM4 5h1v1h-1zM9 5h1v1h-1zM4 6h1v1h-1zM9 6h1v1h-1zM1 7h4v1h-4zM6 7h4v1h-4zM0 8h5v1h-5zM6 8h4v1h-4zM1 9h3v1h-3zM7 9h2v1h-2z"/></symbol><symbol id="play" viewBox="0 0 11 11"><path d="M0 1h11v1h-11zM0 2h1v1h-1zM4 2h1v1h-1zM10 2h1v1h-1zM0 3h1v1h-1zM4 3h2v1h-2zM10 3h1v1h-1zM0 4h1v1h-1zM4 4h3v1h-3zM10 4h1v1h-1zM0 5h1v1h-1zM4 5h4v1h-4zM10 5h1v1h-1zM0 6h1v1h-1zM4 6h3v1h-3zM10 6h1v1h-1zM0 7h1v1h-1zM4 7h2v1h-2zM10 7h1v1h-1zM0 8h1v1h-1zM4 8h1v1h-1zM10 8h1v1h-1zM0 9h11v1h-11z"/></symbol><symbol id="down" viewBox="0 0 11 11"><path d="M4 0h3v1h-3zM4 1h3v1h-3zM4 2h3v1h-3zM1 3h9v1h-9zM2 4h7v1h-7zM3 5h5v1h-5zM4 6h3v1h-3zM5 7h1v1h-1zM0 9h11v1h-11z"/></symbol><symbol id="help" viewBox="0 0 9 9"><path d="M2 0h5v1h-5zM1 1h1v1h-1zM7 1h1v1h-1zM0 2h1v1h-1zM3 2h3v1h-3zM8 2h1v1h-1zM0 3h1v1h-1zM5 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM4 4h1v1h-1zM8 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM4 6h1v1h-1zM8 6h1v1h-1zM1 7h1v1h-1zM7 7h1v1h-1zM2 8h5v1h-5z"/></symbol><symbol id="code" viewBox="0 0 11 11"><path d="M2 2h1v1h-1zM8 2h1v1h-1zM1 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM9 3h1v1h-1zM0 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM10 4h1v1h-1zM0 5h1v1h-1zM3 5h1v1h-1zM6 5h1v1h-1zM10 5h1v1h-1zM0 6h1v1h-1zM3 6h1v1h-1zM5 6h1v1h-1zM10 6h1v1h-1zM1 7h1v1h-1zM3 7h1v1h-1zM5 7h1v1h-1zM9 7h1v1h-1zM2 8h1v1h-1zM8 8h1v1h-1z"/></symbol><symbol id="list" viewBox="0 0 11 11"><path d="M0 1h2v1h-2zM3 1h8v1h-8zM0 2h2v1h-2zM3 2h8v1h-8zM0 4h2v1h-2zM3 4h8v1h-8zM0 5h2v1h-2zM3 5h8v1h-8zM0 7h2v1h-2zM3 7h8v1h-8zM0 8h2v1h-2zM3 8h8v1h-8z"/></symbol><symbol id="lock" viewBox="0 0 9 9"><path d="M2 0h5v1h-5zM1 1h1v1h-1zM7 1h1v1h-1zM1 2h1v1h-1zM7 2h1v1h-1zM0 3h9v1h-9zM0 4h9v1h-9zM0 5h4v1h-4zM5 5h4v1h-4zM0 6h4v1h-4zM5 6h4v1h-4zM0 7h9v1h-9zM0 8h9v1h-9z"/></symbol><symbol id="hand" viewBox="0 0 10 10"><path d="M3 0h2v1h-2zM3 1h2v1h-2zM3 2h2v1h-2zM3 3h2v1h-2zM6 3h1v1h-1zM3 4h6v1h-6zM0 5h2v1h-2zM3 5h6v1h-6zM0 6h9v1h-9zM1 7h8v1h-8zM2 8h6v1h-6zM2 9h6v1h-6z"/></symbol><symbol id="move" viewBox="0 0 11 11"><path d="M2 3h1v1h-1zM8 3h1v1h-1zM1 4h2v1h-2zM8 4h2v1h-2zM0 5h11v1h-11zM0 6h11v1h-11zM1 7h2v1h-2zM8 7h2v1h-2zM2 8h1v1h-1zM8 8h1v1h-1z"/></symbol><symbol id="bar" viewBox="0 0 11 11"><path d="M0 3h11v1h-11zM0 4h1v1h-1zM10 4h1v1h-1zM0 5h1v1h-1zM2 5h5v1h-5zM10 5h1v1h-1zM0 6h1v1h-1zM2 6h5v1h-5zM10 6h1v1h-1zM0 7h1v1h-1zM10 7h1v1h-1zM0 8h11v1h-11z"/></symbol><symbol id="gear" viewBox="0 0 11 11"><path d="M4 0h3v1h-3zM1 1h1v1h-1zM3 1h3v1h-3zM7 1h1v1h-1zM0 2h9v1h-9zM1 3h3v1h-3zM5 3h3v1h-3zM0 4h3v1h-3zM6 4h3v1h-3zM0 5h3v1h-3zM6 5h3v1h-3zM1 6h3v1h-3zM5 6h3v1h-3zM0 7h9v1h-9zM1 8h1v1h-1zM3 8h3v1h-3zM7 8h1v1h-1zM3 9h3v1h-3z"/></symbol><symbol id="logo" viewBox="0 0 36 36"><path d="M15 0h6v1h-6zM12 1h12v1h-12zM9 2h7v1h-7zM20 2h1v1h-1zM23 2h4v1h-4zM8 3h6v1h-6zM20 3h1v1h-1zM25 3h3v1h-3zM7 4h5v1h-5zM20 4h1v1h-1zM27 4h2v1h-2zM6 5h5v1h-5zM20 5h1v1h-1zM28 5h2v1h-2zM5 6h5v1h-5zM20 6h1v1h-1zM29 6h2v1h-2zM4 7h5v1h-5zM20 7h2v1h-2zM30 7h2v1h-2zM3 8h6v1h-6zM21 8h1v1h-1zM30 8h3v1h-3zM3 9h5v1h-5zM21 9h1v1h-1zM31 9h2v1h-2zM2 10h6v1h-6zM21 10h1v1h-1zM31 10h3v1h-3zM2 11h5v1h-5zM21 11h1v1h-1zM31 11h3v1h-3zM1 12h6v1h-6zM21 12h1v1h-1zM31 12h4v1h-4zM1 13h6v1h-6zM21 13h1v1h-1zM31 13h4v1h-4zM1 14h5v1h-5zM21 14h1v1h-1zM31 14h4v1h-4zM1 15h5v1h-5zM21 15h1v1h-1zM31 15h4v1h-4zM0 16h6v1h-6zM21 16h1v1h-1zM31 16h5v1h-5zM0 17h6v1h-6zM21 17h1v1h-1zM30 17h6v1h-6zM0 18h6v1h-6zM21 18h1v1h-1zM30 18h6v1h-6zM0 19h6v1h-6zM20 19h2v1h-2zM29 19h7v1h-7zM1 20h5v1h-5zM20 20h1v1h-1zM28 20h7v1h-7zM1 21h5v1h-5zM20 21h1v1h-1zM27 21h8v1h-8zM1 22h5v1h-5zM20 22h1v1h-1zM26 22h2v1h-2zM32 22h3v1h-3zM1 23h6v1h-6zM20 23h1v1h-1zM25 23h2v1h-2zM32 23h3v1h-3zM2 24h5v1h-5zM19 24h2v1h-2zM24 24h2v1h-2zM32 24h2v1h-2zM2 25h5v1h-5zM19 25h1v1h-1zM23 25h2v1h-2zM32 25h2v1h-2zM3 26h5v1h-5zM18 26h2v1h-2zM22 26h2v1h-2zM31 26h2v1h-2zM3 27h5v1h-5zM18 27h1v1h-1zM21 27h1v1h-1zM30 27h3v1h-3zM4 28h5v1h-5zM17 28h4v1h-4zM30 28h2v1h-2zM5 29h5v1h-5zM17 29h3v1h-3zM29 29h2v1h-2zM6 30h5v1h-5zM16 30h3v1h-3zM28 30h2v1h-2zM7 31h5v1h-5zM16 31h2v1h-2zM27 31h2v1h-2zM8 32h5v1h-5zM15 32h2v1h-2zM25 32h3v1h-3zM9 33h7v1h-7zM23 33h4v1h-4zM12 34h12v1h-12zM15 35h6v1h-6z"/></symbol></svg>
+
+<header class="topbar">
+  <div><a href="#home"><svg class="i" aria-hidden="true"><use href="#logo"/></svg> chrome</a> <span class="dim">open source</span></div>
+  <div><a href="https://github.com/gurshh-rain/macbook_chrome"><svg class="i" aria-hidden="true"><use href="#code"/></svg> github</a></div>
+</header>
+
+<main class="page" id="home">
+  <svg class="mark" aria-hidden="true"><use href="#logo"/></svg>
+  <h1 aria-label="chrome 1.1">c h r o m e &nbsp;1.1</h1>
+  <p class="lead">a mac menu bar app that turns the edges of your trackpad into sliders. hold fn and slide.</p>
+
+  <nav class="links" aria-label="Sections">
+    <a href="#demo"><svg class="i" aria-hidden="true"><use href="#play"/></svg> demo</a>
+    <a href="#features"><svg class="i" aria-hidden="true"><use href="#list"/></svg> features</a>
+    <a href="#install"><svg class="i" aria-hidden="true"><use href="#down"/></svg> install</a>
+    <a href="#settings"><svg class="i" aria-hidden="true"><use href="#gear"/></svg> settings</a>
+    <a href="#permissions"><svg class="i" aria-hidden="true"><use href="#lock"/></svg> permissions</a>
+    <a href="#questions"><svg class="i" aria-hidden="true"><use href="#help"/></svg> questions</a>
+  </nav>
+
+  <div class="cols wide-left">
+    <section id="demo">
+      <div class="tabs"><span>chrome.mp4</span></div>
+      <h2><svg class="i" aria-hidden="true"><use href="#play"/></svg> demo</h2>
+      <video class="video" src="demo.mp4?v=6" poster="demo.jpg" width="1440" height="934" autoplay muted loop playsinline aria-label="Screen recording of the app: sliding through a song, then changing the settings"></video>
+    </section>
+
+    <section>
+      <div class="tabs"><span>all</span></div>
+      <h2><svg class="i" aria-hidden="true"><use href="#bar"/></svg> sliders</h2>
+      <div class="stack">
+        <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#speaker"/></svg> volume</h3><p>moves the real macos volume bar, or a glass one.</p><span class="tag">any output with a volume control</span></article>
+        <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#note"/></svg> spotify</h3><p>shows the cover and jumps when you lift.</p><span class="tag">tap to play or pause</span></article>
+        <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#play"/></svg> video</h3><p>finds the main video in your front tab.</p><span class="tag">google chrome / safari / quicktime</span></article>
+      </div>
+    </section>
+  </div>
+
+  <div class="cols wide-left block">
+    <section id="features">
+      <div class="tabs" role="tablist" aria-label="Features">
+        <button role="tab" id="t1" aria-controls="p1" aria-selected="true">sliding</button>
+        <button role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1">feel</button>
+        <button role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1">look</button>
+      </div>
+      <h2><svg class="i" aria-hidden="true"><use href="#list"/></svg> features</h2>
+      <ul class="rows" role="tabpanel" id="p1" aria-labelledby="t1">
+        <li>up to four sliders, one on each edge <span class="tag">trackpad</span></li>
+        <li>pick what each edge controls <span class="tag">trackpad</span></li>
+        <li>drag a strip to make it bigger or smaller <span class="tag">settings</span></li>
+        <li>works with fn, ⌃, ⌥, ⇧, ⌘ or a mix <span class="tag">keys</span></li>
+        <li>does nothing until the key is held <span class="tag">keys</span></li>
+      </ul>
+      <ul class="rows" role="tabpanel" id="p2" aria-labelledby="t2" hidden>
+        <li>flick and it glides to a stop <span class="tag">motion</span></li>
+        <li>haptic ticks: light, medium or strong <span class="tag">haptics</span></li>
+        <li>the cursor stays still while you slide <span class="tag">cursor</span></li>
+        <li>start from the current value, or jump to your finger <span class="tag">motion</span></li>
+        <li>sensitivity, glide distance and direction <span class="tag">motion</span></li>
+      </ul>
+      <ul class="rows" role="tabpanel" id="p3" aria-labelledby="t3" hidden>
+        <li>liquid glass bar, clear or frosted <span class="tag">macos 26+</span></li>
+        <li>song cover, title, artist and time <span class="tag">spotify</span></li>
+        <li>top, center or bottom of the screen <span class="tag">position</span></li>
+        <li>six colors, or any color you like <span class="tag">color</span></li>
+        <li>lives in the menu bar, out of the way <span class="tag">menu bar</span></li>
+      </ul>
+    </section>
+
+    <section id="install">
+      <div class="tabs"><span>to-do</span></div>
+      <h2><svg class="i" aria-hidden="true"><use href="#down"/></svg> install</h2>
+      <a class="button" href="https://github.com/gurshh-rain/macbook_chrome/releases/latest"><svg class="i" aria-hidden="true"><use href="#down"/></svg> download</a>
+      <div class="todo">
+        <label><input type="checkbox"><span>download and unzip it</span></label>
+        <label><input type="checkbox"><span>move it to applications and open it</span></label>
+        <label><input type="checkbox"><span>if macos blocks it: settings, privacy &amp; security, open anyway</span></label>
+        <label><input type="checkbox"><span>hold fn and slide</span></label>
+      </div>
+      <p class="count"><span id="done">0</span>/4 done</p>
+      <p class="dim">apple silicon, macos 13 or later</p>
+    </section>
+  </div>
+
+  <section class="block" id="settings">
+    <div class="tabs"><span>tabs in the app</span></div>
+    <h2><svg class="i" aria-hidden="true"><use href="#gear"/></svg> settings</h2>
+    <div class="grid4">
+      <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#hand"/></svg> gesture</h3><p>hold key, edges, strip size, cursor and clicks</p></article>
+      <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#move"/></svg> movement</h3><p>sensitivity, glide, direction and haptics</p></article>
+      <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#bar"/></svg> bar</h3><p>style, glass, position and color</p></article>
+      <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#gear"/></svg> general</h3><p>open at login, updates, magic trackpads and permissions</p></article>
+    </div>
+  </section>
+
+  <section class="block" id="permissions">
+    <div class="tabs"><span>what it asks for</span></div>
+    <h2><svg class="i" aria-hidden="true"><use href="#lock"/></svg> permissions</h2>
+    <div class="scroll" tabindex="0" role="region" aria-label="Permissions table"><table>
+      <thead><tr><th scope="col">permission</th><th scope="col">why</th><th scope="col">needed for</th></tr></thead>
+      <tbody>
+        <tr><td>accessibility</td><td>to show the macos volume bar and ignore clicks</td><td><span class="tag">volume</span></td></tr>
+        <tr><td>automation</td><td>to ask the player where you are, and jump</td><td><span class="tag">spotify</span> <span class="tag">video</span></td></tr>
+        <tr><td>javascript from apple events</td><td>to find the video in a page. you turn this on in the browser</td><td><span class="tag">browser video</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="block" id="questions">
+    <div class="tabs"><span>good to know</span></div>
+    <h2><svg class="i" aria-hidden="true"><use href="#help"/></svg> questions</h2>
+    <details><summary>is this the google chrome browser?</summary><p>no. it only shares the name, and it isn't made by or connected to google.</p></details>
+    <details><summary>why does macos block it the first time?</summary><p>it isn't notarized by apple, which needs a paid developer account. the code is on github, so you can read it or build it yourself.</p></details>
+    <details><summary>which videos don't work?</summary><p>netflix, live streams and some videos embedded in other sites.</p></details>
+    <details><summary>is the browser setting safe to turn on?</summary><p>it also lets other apps you've allowed to control the browser run code in your web pages. leave it off if you don't want that. volume and spotify work without it.</p></details>
+    <details><summary>could a macos update break it?</summary><p>yes. apple has no public way to read the trackpad in the background, so it uses private frameworks.</p></details>
+    <details><summary>does it send my data anywhere?</summary><p>no. it has no accounts or tracking. it downloads song covers from the link spotify gives it, and asks github if there is a new version. you can turn that check off.</p></details>
+  </section>
+
+  <footer>
+    <div class="box">
+      <a href="https://github.com/gurshh-rain/macbook_chrome">github</a>
+      <a href="https://github.com/gurshh-rain/macbook_chrome/releases">releases</a>
+      <a href="https://github.com/gurshh-rain/macbook_chrome/blob/main/LICENSE">mit license</a>
+      <a href="https://github.com/matthewhamilton3141/isle">glass from isle</a>
+      <a href="https://departuremono.com">departure mono</a>
+    </div>
+    <p>spotify, google chrome, safari and quicktime are trademarks of their owners. this app isn't affiliated with them.</p>
+  </footer>
+</main>
+</body>
+</html>

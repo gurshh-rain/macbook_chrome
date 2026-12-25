@@ -5,19 +5,23 @@ slide along an edge to change the volume, move through a Spotify song, or scrub 
 
 This app is not related to the Google Chrome browser.
 
+![Sliding through a Spotify song, then changing the settings](docs/demo.webp)
+
 ## Features
 
 - Up to four sliders, one on each edge, for volume, Spotify or video
 - Tap a Spotify slider to play or pause
+- At the start of a song, slide back again to go to the previous one
 - Flick to glide, with haptic ticks along the way
 - The macOS volume bar, or a liquid glass bar with the song cover, title and time
+- Tells you when there is a new version and installs it for you
 - Settings for the hold key, strip size, sensitivity, glide, haptics, color and more
 
 ## Install
 
 Needs macOS 13 or later. Liquid glass needs macOS 26 or later; older versions get a blur.
 
-1. Download `Chrome-1.0.zip` from the
+1. Download the Chrome zip from the
    [latest release](https://github.com/gurshh-rain/macbook_chrome/releases/latest) (Apple
    silicon only) and unzip it.
 2. Move `Chrome.app` to Applications and open it.
@@ -45,7 +49,7 @@ Needs Apple's Command Line Tools (`xcode-select --install`).
 The JavaScript setting also lets other apps you have allowed to control the browser run
 code in your web pages.
 
-Rebuilding the app usually means allowing Accessibility again.
+Rebuilding or updating the app means allowing Accessibility again.
 
 ## Good to know
 

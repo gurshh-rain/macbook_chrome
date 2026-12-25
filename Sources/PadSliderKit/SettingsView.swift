@@ -33,13 +33,15 @@ public struct SettingsView: View {
     static let size = CGSize(width: 520, height: 820)
     @ObservedObject var settings: Settings
     @ObservedObject var system: SystemState
+    @ObservedObject var updater: Updater
 
-    public init(settings: Settings) {
-        self.init(settings: settings, system: SystemState())
+    public init(settings: Settings, updater: Updater) {
+        self.init(settings: settings, system: SystemState(), updater: updater)
     }
 
-    init(settings: Settings, system: SystemState) {
+    init(settings: Settings, system: SystemState, updater: Updater) {
         self.settings = settings
+        self.updater = updater
         self.system = system
     }
 
@@ -96,9 +98,43 @@ public struct SettingsView: View {
             }
             PadEditor(config: $settings.config, selected: selection)
             TargetPicker(selection: stripBinding.target, tint: tint)
-            notice
+            if updater.release != nil { updateNotice } else { notice }
         }
         .padding(20)
+    }
+
+    /// Takes the place of the hint until the update is installed.
+    @ViewBuilder private var updateNotice: some View {
+        if case .available(let release) = updater.state {
+            Notice(icon: "arrow.down.circle.fill", color: tint, text: "Chrome \(release.version) is available.") {
+                Button("Install") { updater.install() }.buttonStyle(PillButtonStyle(tint: tint, filled: true))
+            }
+        } else if case .installing(let release) = updater.state {
+            Notice(icon: "arrow.down.circle.fill", color: tint, text: "Installing Chrome \(release.version). It will reopen by itself.") {}
+        }
+    }
+
+    @ViewBuilder private var updates: some View {
+        Section("Updates") {
+            Toggle("Check for updates automatically", isOn: $settings.config.checkForUpdates)
+            Row("Version \(Updater.version)") {
+                switch updater.state {
+                case .idle: Button("Check Now") { updater.check() }
+                case .checking: Text("Checking…").foregroundStyle(.secondary)
+                case .upToDate:
+                    HStack {
+                        Text("Up to date").foregroundStyle(.secondary)
+                        Button("Check Again") { updater.check() }
+                    }
+                case .available(let release): Button("Install \(release.version)") { updater.install() }
+                case .installing: Text("Installing…").foregroundStyle(.secondary)
+                case .failed: Button("Try Again") { updater.check() }
+                }
+            }
+            if case .failed(let problem) = updater.state {
+                Row("\(problem).") { Button("Open Download Page") { NSWorkspace.shared.open(Updater.releasesPage) } }
+            }
+        }
     }
 
     private var summary: String {
@@ -121,7 +157,7 @@ public struct SettingsView: View {
             Notice(icon: "speaker.wave.2.fill", text: "Slide to change the volume.") {}
         case .spotify:
             Notice(icon: "hand.tap.fill", text: settings.config.mode == .relative
-                ? "Slide, then lift to jump. Tap to play or pause." : "Slide, then lift to jump.") {}
+                ? "Tap to play or pause. At 0:00, slide back for the previous song." : "Slide, then lift to jump.") {}
         case .video:
             Notice(icon: "info.circle.fill",
                    text: "Slide, then lift to jump. Browsers need a setting turned on.") {
@@ -231,6 +267,7 @@ public struct SettingsView: View {
             if let error = system.loginError { Text(error).font(.callout).foregroundStyle(.red) }
             Toggle("Use external Magic devices too", isOn: $settings.config.externalTrackpads)
         }
+        updates
         Section("Permissions") {
             Row("Accessibility") {
                 if system.accessibility {

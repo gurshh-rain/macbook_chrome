@@ -114,6 +114,7 @@ public struct Config: Codable, Equatable {
     public var hudPosition = HUDPosition.bottom
     public var tintHex = "#0A84FF"
     public var externalTrackpads = true
+    public var checkForUpdates = true
 
     public init() {}
 

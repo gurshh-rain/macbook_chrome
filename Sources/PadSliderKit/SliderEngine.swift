@@ -98,6 +98,13 @@ public struct SliderEngine {
         return value
     }
 
+    /// Whether a slide that began `start` seconds into a song keeps pulling back past its
+    /// beginning. Sliding forward again takes it back.
+    public func pullsBeforeStart(from start: Double, config: Config) -> Bool {
+        // The song plays on between two slides, so its first seconds count as the beginning.
+        config.mode == .relative && start <= 3 && value <= 0 && travel <= -0.06 * config.sensitivity
+    }
+
     public mutating func end() -> [SliderEvent] {
         guard activeID != nil else { return [] }
         activeID = nil

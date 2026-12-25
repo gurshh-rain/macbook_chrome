@@ -144,6 +144,23 @@ public struct MediaPlayer: Equatable {
         return state == "playing"
     }
 
+    /// Spotify only. Returns the song it went back to, or nil if there was none.
+    static func previousTrack(before item: MediaItem) -> MediaItem? {
+        // Spotify restarts the song instead when it is more than 3 seconds in, so rewind first.
+        let result = spotify.run("""
+            if (id of current track) is not (item 1 of argv) then return "changed"
+            set player position to 0
+            previous track
+            repeat 30 times
+                if (id of current track) is not (item 1 of argv) then return "changed"
+                delay 0.05
+            end repeat
+            return "same"
+            """, [item.id])
+        guard case .success("changed") = result, case .success(let new) = spotify.current() else { return nil }
+        return new
+    }
+
     // MARK: Browser scripts
 
     /// Picks the page's main video: a playing one if there is any, then the largest.

@@ -13,6 +13,7 @@ private final class MediaSlide {
     var ended = false
     var tapped = false
     var caughtGlide = false
+    var goesBack = false // lifting now plays the previous song
     var velocity = 0.0 // when the finger lifted
 
     init(device: Int, target: SliderTarget, config: Config) {
@@ -149,7 +150,10 @@ public final class Controller {
                                  tap: held && engine.isTap(at: time))
             }
         }
-        if activeDevice != nil, config.freezeCursor { pointer.hold() }
+        if activeDevice != nil {
+            updateGoesBack()
+            if config.freezeCursor { pointer.hold() }
+        }
     }
 
     private func begin(_ device: Int, _ target: SliderTarget, _ config: Config) {
@@ -213,6 +217,7 @@ public final class Controller {
                 .rebase(from: min(1, max(0, item.position / item.duration)), config: slide.config)
             lastTick = Int((slide.fraction ?? 0) * 10)
             showMedia(slide)
+            updateGoesBack()
             if slide.ended, !slide.tapped { release(slide) } // a quick flick that finished first
         case .failure(let failure):
             log.notice("media: \(String(describing: failure), privacy: .public)")
@@ -235,11 +240,42 @@ public final class Controller {
         }
     }
 
+    /// The slider itself stops at 0:00, so pulling on from there is followed here.
+    private func updateGoesBack() {
+        guard let media, media.target == .spotify, let item = media.item, let engine = engines[media.device] else { return }
+        let back = engine.pullsBeforeStart(from: item.position, config: media.config)
+        guard back != media.goesBack else { return }
+        media.goesBack = back
+        showMedia(media)
+        if back, media.config.haptics, activeDevice != nil { trackpad.tick(media.config.hapticStrength, device: activeDevice) }
+    }
+
+    private func goBack(_ slide: MediaSlide, _ item: MediaItem) {
+        mediaQueue.async {
+            let previous = MediaPlayer.previousTrack(before: item)
+            DispatchQueue.main.async {
+                self.log.notice("previous song: \(previous != nil, privacy: .public)")
+                guard self.media === slide else { return } // a newer touch owns the bar
+                self.media = nil
+                slide.goesBack = false
+                if let previous {
+                    slide.item = previous
+                    slide.fraction = min(1, max(0, previous.position / previous.duration))
+                    self.showArtwork(previous.artworkURL)
+                    self.showMedia(slide)
+                } else if slide.config.showHUD {
+                    self.hud.show(.message("No previous song", icon: "backward.end.fill"), config: slide.config)
+                }
+                self.hud.hide(after: 1.5)
+            }
+        }
+    }
+
     private func showMedia(_ slide: MediaSlide, badge: String? = nil) {
         guard slide.config.showHUD, let item = slide.item, let fraction = slide.fraction else { return }
         hud.show(.media(icon: slide.target == .spotify ? "music.note" : "play.rectangle.fill",
                         name: item.name, subtitle: item.subtitle, position: fraction * item.duration, duration: item.duration),
-                 badge: badge, config: slide.config)
+                 badge: badge ?? (slide.goesBack ? "backward.end.fill" : nil), config: slide.config)
     }
 
     private func togglePlayback(_ slide: MediaSlide) {
@@ -255,8 +291,9 @@ public final class Controller {
         }
     }
 
-    /// The finger is up: glide on if it was a flick, otherwise jump now.
+    /// The finger is up: change song, glide on if it was a flick, or jump now.
     private func release(_ slide: MediaSlide) {
+        if slide.goesBack, let item = slide.item { return goBack(slide, item) }
         if !startGlide(from: slide.fraction ?? 0, velocity: slide.velocity, slide.config) { commit(slide) }
     }
 
