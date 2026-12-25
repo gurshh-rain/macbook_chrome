@@ -12,12 +12,16 @@ enum HUDContent: Equatable {
 final class HUDModel: ObservableObject {
     @Published var content = HUDContent.volume(0)
     @Published var tint = Color.accentColor
+    @Published var glass = HUDGlass.clear
     @Published var artwork: NSImage?
     @Published var badge: String? // symbol shown over the cover
 }
 
 struct HUDView: View {
     @ObservedObject var model: HUDModel
+
+    /// Room around the bar for the glass to bend light and cast its shadow in.
+    static let margin = 24.0
 
     static func size(for content: HUDContent) -> CGSize {
         if case .media = content { return CGSize(width: 340, height: 80) }
@@ -35,9 +39,11 @@ struct HUDView: View {
             case .message(let text, let icon): message(text, icon)
             }
         }
+        .legibleOnGlass()
         .frame(width: size.width, height: size.height)
-        .background(.regularMaterial, in: shape)
-        .overlay(shape.strokeBorder(.primary.opacity(0.1)))
+        .background { GlassSurface(shape: shape, look: model.glass) }
+        .padding(Self.margin)
+        .environment(\.colorScheme, .dark)
     }
 
     private func volume(_ v: Double) -> some View {
@@ -59,13 +65,13 @@ struct HUDView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 HStack(spacing: 8) {
                     Text(Self.time(position)).foregroundStyle(.primary)
                     bar(duration > 0 ? position / duration : 0)
-                    Text(Self.time(duration)).foregroundStyle(.secondary)
+                    Text(Self.time(duration)).foregroundStyle(.white.opacity(0.8))
                 }
                 .font(.system(size: 11, weight: .medium)).monospacedDigit()
             }
@@ -104,7 +110,7 @@ struct HUDView: View {
     private func bar(_ v: Double) -> some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(.primary.opacity(0.15))
+                Capsule().fill(.white.opacity(0.28))
                 Capsule().fill(model.tint).frame(width: max(6, g.size.width * min(1, v)))
             }
         }
@@ -121,42 +127,44 @@ struct HUDView: View {
 final class HUD {
     private let model = HUDModel()
     private var hideWork: DispatchWorkItem?
-    private lazy var panel: NSPanel = {
-        let p = NSPanel(contentRect: CGRect(origin: .zero, size: HUDView.size(for: model.content)),
-                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        p.isOpaque = false
-        p.backgroundColor = .clear
-        p.hasShadow = true
-        p.ignoresMouseEvents = true
-        p.level = .screenSaver
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        p.contentView = NSHostingView(rootView: HUDView(model: model))
-        return p
+    private lazy var window: GlassWindow = {
+        let w = GlassWindow(size: Self.windowSize(for: model.content))
+        w.contentView = NSHostingView(rootView: HUDView(model: model))
+        return w
     }()
+
+    private static func windowSize(for content: HUDContent) -> CGSize {
+        let size = HUDView.size(for: content)
+        return CGSize(width: size.width + 2 * HUDView.margin, height: size.height + 2 * HUDView.margin)
+    }
 
     func show(_ content: HUDContent, badge: String? = nil, config: Config) {
         hideWork?.cancel()
+        hideWork = nil
         model.content = content
         model.badge = badge
         model.tint = Color(hex: config.tintHex)
-        let size = HUDView.size(for: content)
-        if panel.frame.size != size {
-            panel.setContentSize(size)
-            panel.invalidateShadow()
-        }
+        model.glass = config.hudGlass
+        window.lensed = config.hudGlass == .clear
+
+        let size = Self.windowSize(for: content)
         let mouse = NSEvent.mouseLocation
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main {
             let f = screen.visibleFrame
             let y: CGFloat
             switch config.hudPosition {
-            case .top: y = f.maxY - size.height - 24
+            case .top: y = f.maxY - size.height + HUDView.margin - 24
             case .center: y = f.midY - size.height / 2
-            case .bottom: y = f.minY + 48
+            case .bottom: y = f.minY - HUDView.margin + 48
             }
-            panel.setFrameOrigin(CGPoint(x: f.midX - size.width / 2, y: y))
+            let frame = CGRect(x: f.midX - size.width / 2, y: y, width: size.width, height: size.height)
+            if window.frame != frame { window.setFrame(frame, display: true) }
         }
-        panel.alphaValue = 1
-        panel.orderFrontRegardless()
+        fade(to: 1, duration: 0)
+        if !window.isVisible {
+            window.orderFrontRegardless()
+            window.raiseLens()
+        }
     }
 
     func setArtwork(_ image: NSImage?) { model.artwork = image }
@@ -164,11 +172,22 @@ final class HUD {
     func hide(after delay: TimeInterval) {
         hideWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            NSAnimationContext.runAnimationGroup { $0.duration = 0.2; self.panel.animator().alphaValue = 0 }
+            self?.fade(to: 0, duration: 0.2) {
+                // Shown again meanwhile? Then `show` has cleared hideWork.
+                guard let self, self.hideWork != nil else { return }
+                self.hideWork = nil
+                self.window.orderOut(nil)
+            }
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func fade(to alpha: CGFloat, duration: TimeInterval, then: (() -> Void)? = nil) {
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = duration
+            window.animator().alphaValue = alpha
+        }, completionHandler: then)
     }
 }
 

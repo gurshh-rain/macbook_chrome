@@ -8,6 +8,7 @@ enum SettingsTab: String, CaseIterable {
 /// Window state, and values that live in the system rather than in Config.
 final class SystemState: ObservableObject {
     @Published var tab = SettingsTab.gesture
+    @Published var selectedEdge = PadEdge.bottom // the strip being edited
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
     @Published var accessibility = PointerGuard.canBlockClicks
     @Published var loginError: String?
@@ -29,7 +30,7 @@ final class SystemState: ObservableObject {
 }
 
 public struct SettingsView: View {
-    static let size = CGSize(width: 520, height: 750)
+    static let size = CGSize(width: 520, height: 820)
     @ObservedObject var settings: Settings
     @ObservedObject var system: SystemState
 
@@ -43,7 +44,17 @@ public struct SettingsView: View {
     }
 
     private var tint: Color { Color(hex: settings.config.tintHex) }
-    private var target: SliderTarget { settings.config.target }
+
+    /// The strip being edited. Falls back to the first if the selected one is gone.
+    private var strip: Strip { settings.config.strip(on: system.selectedEdge) ?? settings.config.strips[0] }
+    private var stripBinding: Binding<Strip> {
+        Binding(get: { strip }, set: { new in
+            if let i = settings.config.strips.firstIndex(where: { $0.edge == strip.edge }) { settings.config.strips[i] = new }
+        })
+    }
+    private var selection: Binding<PadEdge> {
+        Binding(get: { strip.edge }, set: { system.selectedEdge = $0 })
+    }
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -76,15 +87,15 @@ public struct SettingsView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(summary).font(.headline)
-                    Text("Click an edge to move the strip, or drag to resize it").font(.subheadline).foregroundStyle(.secondary)
+                    Text(settings.config.strips.count == 1
+                        ? "Press + to add another slider, or drag the strip to resize it"
+                        : "Click a strip to change it, drag to resize, or press × to remove").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Toggle("Enabled", isOn: $settings.config.enabled).toggleStyle(.switch).labelsHidden()
             }
-            PadEditor(config: $settings.config)
-            HStack(spacing: 10) {
-                ForEach(SliderTarget.allCases, id: \.self) { TargetPill(target: $0, tint: tint, selection: $settings.config.target) }
-            }
+            PadEditor(config: $settings.config, selected: selection)
+            TargetPicker(selection: stripBinding.target, tint: tint)
             notice
         }
         .padding(20)
@@ -93,12 +104,14 @@ public struct SettingsView: View {
     private var summary: String {
         guard settings.config.enabled else { return "Slider is off" }
         let keys = Modifier.allCases.filter(settings.config.modifiers.contains).map(\.symbol).joined(separator: " ")
-        return "Hold \(keys) and slide along the \(settings.config.edge.rawValue) edge"
+        return settings.config.strips.count == 1
+            ? "Hold \(keys) and slide along the \(strip.edge.rawValue) edge"
+            : "Hold \(keys) and slide on any strip"
     }
 
     /// The one thing worth knowing about the chosen target, or what it still needs.
     @ViewBuilder private var notice: some View {
-        switch target {
+        switch strip.target {
         case .volume where settings.config.showHUD && settings.config.hudStyle == .system && !system.accessibility:
             Notice(icon: "exclamationmark.triangle.fill", color: .orange,
                    text: "The macOS volume bar needs Accessibility permission.") {
@@ -128,8 +141,6 @@ public struct SettingsView: View {
                     }
                 }
             }
-            pills("Edge", $settings.config.edge, PadEdge.allCases.map { ($0, $0.rawValue.capitalized) })
-            percentSlider("Strip size", $settings.config.zoneSize, 0.1...0.6)
         } footer: {
             if settings.config.modifiers == [.fn] {
                 HStack {
@@ -139,6 +150,22 @@ public struct SettingsView: View {
                     Button("Keyboard Settings…") { open("x-apple.systempreferences:com.apple.Keyboard-Settings.extension") }
                 }
                 .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        Section(settings.config.strips.count == 1 ? "Strip" : "\(strip.target.title) strip") {
+            pills("Edge", Binding(get: { strip.edge }, set: { new in
+                settings.config.move(from: strip.edge, to: new)
+                system.selectedEdge = new
+            }), PadEdge.allCases.map { ($0, $0.rawValue.capitalized) })
+            percentSlider("Size", stripBinding.size,
+                          Config.sizeRange.lowerBound...settings.config.maxSize(on: strip.edge))
+            if settings.config.strips.count > 1 {
+                Row("Remove this strip") {
+                    Button("Remove") {
+                        settings.config.remove(on: strip.edge)
+                        system.selectedEdge = settings.config.strips[0].edge
+                    }
+                }
             }
         }
         Section("While sliding") {
@@ -154,7 +181,7 @@ public struct SettingsView: View {
     @ViewBuilder private var movement: some View {
         Section {
             pills("When touched", $settings.config.mode,
-                  [(.relative, target == .volume ? "Keep volume" : "Keep time"), (.absolute, "Jump to finger")])
+                  [(.relative, "Keep current"), (.absolute, "Jump to finger")])
             if settings.config.mode == .relative {
                 percentSlider("Sensitivity", $settings.config.sensitivity, 0.25...3)
             }
@@ -177,11 +204,12 @@ public struct SettingsView: View {
 
     @ViewBuilder private var bar: some View {
         Section {
-            Toggle(target == .volume ? "Show volume bar" : "Show position bar", isOn: $settings.config.showHUD)
-            if settings.config.showHUD, target == .volume {
-                pills("Style", $settings.config.hudStyle, [(.system, "macOS"), (.custom, "Custom")])
+            Toggle("Show bar while sliding", isOn: $settings.config.showHUD)
+            if settings.config.showHUD, settings.config.uses(.volume) {
+                pills("Volume bar style", $settings.config.hudStyle, [(.system, "macOS"), (.custom, "Custom")])
             }
-            if settings.config.showHUD, target != .volume || settings.config.hudStyle == .custom {
+            if settings.config.showHUD, settings.config.usesMedia || settings.config.hudStyle == .custom {
+                pills("Glass", $settings.config.hudGlass, [(.clear, "Clear"), (.frosted, "Frosted")])
                 pills("Position", $settings.config.hudPosition,
                       HUDPosition.allCases.map { ($0, $0.rawValue.capitalized) })
             }
@@ -189,7 +217,7 @@ public struct SettingsView: View {
         Section {
             Row("Color") { Swatches(hex: $settings.config.tintHex) }
         } footer: {
-            if target == .volume, settings.config.hudStyle == .system {
+            if settings.config.uses(.volume), settings.config.hudStyle == .system {
                 Text("macOS draws its own volume bar, so the color applies to the other bars and this window.")
                     .font(.callout).foregroundStyle(.secondary)
             }

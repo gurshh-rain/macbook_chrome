@@ -5,7 +5,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     private lazy var controller = Controller(settings: settings)
     private var statusItem: NSStatusItem!
     private var window: NSWindow?
-    private var targetItems: [NSMenuItem] = []
     private let permissionItem = NSMenuItem(title: "⚠️ Allow macOS Volume Bar…",
                                             action: #selector(allowAccess), keyEquivalent: "")
     private let enabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleEnabled), keyEquivalent: "")
@@ -19,22 +18,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         statusItem.button?.image = icon
         let menu = NSMenu()
         menu.delegate = self
-        menu.addItem(permissionItem)
-        menu.addItem(enabledItem)
-        menu.addItem(.separator())
-        for target in SliderTarget.allCases {
-            let item = NSMenuItem(title: target.title, action: #selector(chooseTarget), keyEquivalent: "")
-            item.representedObject = target.rawValue
-            item.image = NSImage(systemSymbolName: target.symbol, accessibilityDescription: nil)
-            targetItems.append(item)
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
-        menu.addItem(withTitle: "Reconnect Trackpad", action: #selector(reconnect), keyEquivalent: "")
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Chrome", action: #selector(quit), keyEquivalent: "q")
-        menu.items.forEach { $0.target = self }
         statusItem.menu = menu
 
         controller.start()
@@ -52,18 +35,53 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         return false
     }
 
-    public func menuWillOpen(_ menu: NSMenu) {
+    public func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === statusItem.menu else { return }
         let c = settings.config
         enabledItem.state = c.enabled ? .on : .off
-        permissionItem.isHidden = c.target != .volume || !c.showHUD || c.hudStyle != .system || NativeVolume.isAvailable
-        for item in targetItems {
-            item.state = item.representedObject as? String == c.target.rawValue ? .on : .off
+        permissionItem.isHidden = !c.uses(.volume) || !c.showHUD || c.hudStyle != .system || NativeVolume.isAvailable
+
+        menu.removeAllItems()
+        menu.addItem(permissionItem)
+        menu.addItem(enabledItem)
+        menu.addItem(.separator())
+        if c.strips.count == 1 {
+            targetItems(for: c.strips[0]).forEach(menu.addItem)
+        } else {
+            for strip in PadEdge.allCases.compactMap(c.strip(on:)) {
+                let item = NSMenuItem(title: "\(strip.edge.rawValue.capitalized): \(strip.target.title)",
+                                      action: nil, keyEquivalent: "")
+                item.image = strip.target.menuIcon
+                let submenu = NSMenu()
+                targetItems(for: strip).forEach(submenu.addItem)
+                item.submenu = submenu
+                menu.addItem(item)
+            }
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        menu.addItem(withTitle: "Reconnect Trackpad", action: #selector(reconnect), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Chrome", action: #selector(quit), keyEquivalent: "q")
+        menu.items.forEach { $0.target = self }
+    }
+
+    /// Volume, Spotify and Video, with the strip's current one ticked.
+    private func targetItems(for strip: Strip) -> [NSMenuItem] {
+        SliderTarget.allCases.map { target in
+            let item = NSMenuItem(title: target.title, action: #selector(chooseTarget), keyEquivalent: "")
+            item.target = self
+            item.image = target.menuIcon
+            item.state = target == strip.target ? .on : .off
+            item.representedObject = Strip(edge: strip.edge, target: target)
+            return item
         }
     }
 
     @objc private func chooseTarget(_ item: NSMenuItem) {
-        guard let raw = item.representedObject as? String, let target = SliderTarget(rawValue: raw) else { return }
-        settings.config.target = target
+        guard let choice = item.representedObject as? Strip,
+              let i = settings.config.strips.firstIndex(where: { $0.edge == choice.edge }) else { return }
+        settings.config.strips[i].target = choice.target
     }
 
     @objc private func allowAccess() {

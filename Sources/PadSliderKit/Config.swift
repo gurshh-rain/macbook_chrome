@@ -57,6 +57,10 @@ public enum HUDStyle: String, Codable, CaseIterable {
     case system, custom
 }
 
+public enum HUDGlass: String, Codable, CaseIterable {
+    case clear, frosted
+}
+
 public enum HUDPosition: String, Codable, CaseIterable {
     case top, center, bottom
 }
@@ -74,13 +78,25 @@ public enum HapticStrength: String, Codable, CaseIterable {
     }
 }
 
+/// One slider on the trackpad.
+public struct Strip: Codable, Equatable {
+    public var edge = PadEdge.bottom
+    public var target = SliderTarget.volume
+    /// Fraction of the trackpad it covers, measured from its edge.
+    public var size = 0.25
+
+    public init(edge: PadEdge = .bottom, target: SliderTarget = .volume, size: Double = 0.25) {
+        self.edge = edge
+        self.target = target
+        self.size = size
+    }
+}
+
 public struct Config: Codable, Equatable {
     public var enabled = true
-    public var target = SliderTarget.volume
+    /// At least one, at most one per edge. Use `add`, `move` and `remove` to keep it so.
+    public var strips = [Strip()]
     public var modifiers: Set<Modifier> = [.fn]
-    public var edge = PadEdge.bottom
-    /// Fraction of the trackpad covered by the slider strip.
-    public var zoneSize = 0.25
     public var mode = SlideMode.relative
     /// Relative mode: volume change for a full swipe across the pad (1 = 0–100%).
     public var sensitivity = 1.0
@@ -94,6 +110,7 @@ public struct Config: Codable, Equatable {
     public var hapticStrength = HapticStrength.medium
     public var showHUD = true
     public var hudStyle = HUDStyle.system
+    public var hudGlass = HUDGlass.clear
     public var hudPosition = HUDPosition.bottom
     public var tintHex = "#0A84FF"
     public var externalTrackpads = true
@@ -130,11 +147,77 @@ public final class Settings: ObservableObject {
     /// Lays saved values over the defaults, so settings saved by an older version
     /// (without the newer keys) still load.
     private static func decode(_ data: Data) -> Config? {
-        guard let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard var saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        if saved["strips"] == nil { // from when there was only one strip
+            saved["strips"] = [["edge": saved["edge"] ?? "bottom", "target": saved["target"] ?? "volume",
+                                "size": saved["zoneSize"] ?? 0.25]]
+        }
+        guard
               let base = try? JSONEncoder().encode(Config()),
               let defaults = try? JSONSerialization.jsonObject(with: base) as? [String: Any],
               let merged = try? JSONSerialization.data(withJSONObject: defaults.merging(saved) { $1 })
         else { return nil }
         return try? JSONDecoder().decode(Config.self, from: merged)
+    }
+}
+
+extension Config {
+    public static let sizeRange = 0.1...0.6
+
+    public func strip(on edge: PadEdge) -> Strip? { strips.first { $0.edge == edge } }
+    public func uses(_ target: SliderTarget) -> Bool { strips.contains { $0.target == target } }
+    var usesMedia: Bool { strips.contains { $0.target != .volume } }
+
+    /// The strip under a finger. Where two overlap in a corner, the corner is split
+    /// diagonally between them.
+    public func strip(at touch: Touch) -> Strip? {
+        strips.map { ($0, $0.edge.distance(x: touch.x, y: touch.y) / $0.size) }
+            .filter { $0.1 <= 1 }
+            .min { $0.1 < $1.1 }?.0
+    }
+
+    /// Strips on opposite edges must not run into each other.
+    public func maxSize(on edge: PadEdge) -> Double {
+        min(Self.sizeRange.upperBound, 1 - (strip(on: edge.opposite)?.size ?? 0))
+    }
+
+    /// Adds a strip on a free edge, for something no other strip controls yet if possible.
+    public mutating func add(on edge: PadEdge) {
+        guard strip(on: edge) == nil else { return }
+        let target = SliderTarget.allCases.first { !uses($0) } ?? .volume
+        strips.append(Strip(edge: edge, target: target, size: min(0.25, maxSize(on: edge))))
+    }
+
+    public mutating func remove(on edge: PadEdge) {
+        if strips.count > 1 { strips.removeAll { $0.edge == edge } }
+    }
+
+    /// Moves a strip to another edge, trading places with a strip already there.
+    public mutating func move(from: PadEdge, to: PadEdge) {
+        for i in strips.indices {
+            if strips[i].edge == from { strips[i].edge = to } else if strips[i].edge == to { strips[i].edge = from }
+        }
+        for i in strips.indices { strips[i].size = min(strips[i].size, maxSize(on: strips[i].edge)) }
+    }
+}
+
+extension PadEdge {
+    var opposite: PadEdge {
+        switch self {
+        case .bottom: return .top
+        case .top: return .bottom
+        case .left: return .right
+        case .right: return .left
+        }
+    }
+
+    /// Distance from this edge, with 0,0 at the bottom left of the pad.
+    func distance(x: Double, y: Double) -> Double {
+        switch self {
+        case .bottom: return y
+        case .top: return 1 - y
+        case .left: return x
+        case .right: return 1 - x
+        }
     }
 }

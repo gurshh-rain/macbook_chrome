@@ -16,7 +16,7 @@ func at(_ x: Double, _ y: Double, id: Int32 = 1) -> [Touch] { [Touch(id: id, x: 
 
 let base = Config()
 func run(_ e: inout SliderEngine, _ t: [Touch], held: Bool = true, _ c: Config = base) -> [SliderEvent] {
-    e.process(touches: t, held: held, config: c) { 0.5 }
+    e.process(touches: t, held: held, config: c) { _ in 0.5 }
 }
 
 do {
@@ -53,7 +53,7 @@ do {
     check("jump mode: left end = 0%", near(run(&e, at(0.03, 0.1), c), 0))
 }
 do {
-    var c = base; c.edge = .right; c.inverted = true
+    var c = base; c.strips = [Strip(edge: .right)]; c.inverted = true
     var e = SliderEngine()
     check("right edge: begins", run(&e, at(0.95, 0.5), c) == [.began])
     check("right edge reversed: up lowers", near(run(&e, at(0.95, 0.7), c), 0.3))
@@ -62,17 +62,43 @@ do {
     let suite = "PadSliderChecks"
     let d = UserDefaults(suiteName: suite)!
     let s = Settings(defaults: d)
-    s.config.zoneSize = 0.4; s.config.modifiers = [.control, .option]
+    s.config.strips = [Strip(edge: .left, target: .spotify), Strip(size: 0.4)]; s.config.modifiers = [.control, .option]
     check("settings survive relaunch", Settings(defaults: d).config == s.config)
     // Settings from before haptic strength existed must not be reset.
     var old = try! JSONSerialization.jsonObject(with: d.data(forKey: "config")!) as! [String: Any]
     old["hapticStrength"] = nil
-    old["target"] = nil
+    old["strips"] = nil
+    old["edge"] = "top"; old["zoneSize"] = 0.33; old["target"] = "spotify"
     old["glide"] = nil
     d.set(try! JSONSerialization.data(withJSONObject: old), forKey: "config")
     let upgraded = Settings(defaults: d).config
-    check("older settings still load", upgraded.zoneSize == 0.4 && upgraded.hapticStrength == .medium && upgraded.target == .volume)
+    check("older settings still load", upgraded.strips == [Strip(edge: .top, target: .spotify, size: 0.33)] && upgraded.hapticStrength == .medium)
     d.removePersistentDomain(forName: suite)
+}
+do {
+    var c = base
+    c.strips = [Strip(edge: .bottom), Strip(edge: .top, target: .spotify), Strip(edge: .right, target: .video)]
+    func landed(_ x: Double, _ y: Double) -> SliderTarget? {
+        var e = SliderEngine()
+        return run(&e, at(x, y), c) == [.began] ? e.strip.target : nil
+    }
+    check("several strips: each edge is its own", landed(0.4, 0.1) == .volume && landed(0.4, 0.9) == .spotify && landed(0.9, 0.5) == .video)
+    check("several strips: middle does nothing", landed(0.4, 0.5) == nil)
+    check("corner goes to the nearer edge", landed(0.9, 0.05) == .volume && landed(0.95, 0.1) == .video)
+    var e = SliderEngine()
+    _ = run(&e, at(0.4, 0.1), c)
+    check("slide keeps its strip when crossing another", near(run(&e, at(0.5, 0.9), c), 0.6) && e.strip.target == .volume)
+
+    var d = base
+    d.add(on: .top); d.add(on: .left); d.add(on: .left)
+    check("added strips pick unused controls", d.strips.map(\.target) == [.volume, .spotify, .video])
+    d.move(from: .bottom, to: .top)
+    check("moving onto a strip trades places", d.strip(on: .top)?.target == .volume && d.strip(on: .bottom)?.target == .spotify)
+    d.strips = [Strip(edge: .left, size: 0.6), Strip(edge: .top)]
+    d.add(on: .right); d.move(from: .top, to: .right)
+    check("opposite strips never overlap", (d.strip(on: .left)?.size ?? 1) + (d.strip(on: .right)?.size ?? 1) <= 1.0001)
+    for edge in PadEdge.allCases { d.remove(on: edge) }
+    check("the last strip stays", d.strips.count == 1)
 }
 if let original = SystemVolume.get() {
     // Nudge down only, then restore.
@@ -133,8 +159,8 @@ do {
     func slide(_ xs: [Double]) -> Double { // one frame every 8 ms, then lift
         var e = SliderEngine()
         var t = 100.0
-        for x in xs { _ = e.process(touches: at(x, 0.1), held: true, config: base, time: t) { 0.5 }; t += 0.008 }
-        _ = e.process(touches: [], held: true, config: base, time: t) { 0.5 }
+        for x in xs { _ = e.process(touches: at(x, 0.1), held: true, config: base, time: t) { _ in 0.5 }; t += 0.008 }
+        _ = e.process(touches: [], held: true, config: base, time: t) { _ in 0.5 }
         return e.velocity(at: t, config: base)
     }
     let flick = (0..<15).map { 0.2 + Double($0) * 0.008 } // 1 pad width per second
@@ -144,8 +170,8 @@ do {
     func tap(_ xs: [Double], frame: Double) -> Bool {
         var e = SliderEngine()
         var t = 100.0
-        for x in xs { _ = e.process(touches: at(x, 0.1), held: true, config: base, time: t) { 0.5 }; t += frame }
-        _ = e.process(touches: [], held: true, config: base, time: t) { 0.5 }
+        for x in xs { _ = e.process(touches: at(x, 0.1), held: true, config: base, time: t) { _ in 0.5 }; t += frame }
+        _ = e.process(touches: [], held: true, config: base, time: t) { _ in 0.5 }
         return e.isTap(at: t)
     }
     check("quick touch is a tap", tap([0.5, 0.503, 0.504, 0.502], frame: 0.02))

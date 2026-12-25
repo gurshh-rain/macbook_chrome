@@ -4,6 +4,7 @@ import os
 /// One slide through a song or video. The player answers a moment after it begins.
 private final class MediaSlide {
     let device: Int
+    let target: SliderTarget
     let config: Config
     let began = Date()
     var item: MediaItem?
@@ -14,8 +15,9 @@ private final class MediaSlide {
     var caughtGlide = false
     var velocity = 0.0 // when the finger lifted
 
-    init(device: Int, config: Config) {
+    init(device: Int, target: SliderTarget, config: Config) {
         self.device = device
+        self.target = target
         self.config = config
         moved = config.mode == .absolute
     }
@@ -35,6 +37,7 @@ public final class Controller {
     // Main thread only.
     private var engines: [Int: SliderEngine] = [:]
     private var activeDevice: Int?
+    private var activeTarget = SliderTarget.volume // of the current slide or glide
     private var lastFrame = Date()
     private var lastTick = 0
     private var media: MediaSlide?
@@ -56,7 +59,7 @@ public final class Controller {
 
     public func start() {
         settings.onChange = { [weak self] in self?.apply($0) }
-        if settings.config.target == .volume, settings.config.showHUD,
+        if settings.config.uses(.volume), settings.config.showHUD,
            settings.config.hudStyle == .system, !NativeVolume.isAvailable {
             PointerGuard.requestAccess()
         }
@@ -94,18 +97,18 @@ public final class Controller {
             return sharedConfig
         }
         if old.enabled != new.enabled || old.externalTrackpads != new.externalTrackpads { restartTrackpad() }
-        if new.target != old.target {
+        if new.strips != old.strips {
             finish()
             endGlide()
         }
-        if new.target != old.target, new.target != .volume {
+        for target in SliderTarget.allCases where target != .volume && new.uses(target) && !old.uses(target) {
             // Contact the player now, so macOS asks for permission here and not mid-slide.
-            fetch(new.target) { _ in }
+            fetch(target) { _ in }
         }
         if new.haptics, new.enabled, old.hapticStrength != new.hapticStrength || !old.haptics {
             trackpad.tick(new.hapticStrength) // let the user feel the choice
         }
-        if new.showHUD, new.hudStyle == .custom, old.hudStyle != .custom || old.hudPosition != new.hudPosition || old.tintHex != new.tintHex || !old.showHUD {
+        if new.showHUD, new.hudStyle == .custom, old.hudStyle != .custom || old.hudPosition != new.hudPosition || old.hudGlass != new.hudGlass || old.tintHex != new.tintHex || !old.showHUD {
             hud.show(SystemVolume.get().map { .volume($0) } ?? .noVolume, config: new)
             hud.hide(after: 1)
         }
@@ -131,13 +134,15 @@ public final class Controller {
         guard config.enabled, activeDevice == nil || activeDevice == device else { return }
         lastFrame = Date()
         var engine = engines[device] ?? SliderEngine()
-        let events = engine.process(touches: touches, held: held, config: config, time: time) {
-            config.target == .volume ? self.glide?.value ?? SystemVolume.get() ?? 0 : 0.5 // media: corrected by rebase
+        let events = engine.process(touches: touches, held: held, config: config, time: time) { target in
+            guard target == .volume else { return 0.5 } // media: corrected by rebase
+            let gliding = self.activeTarget == .volume ? self.glide?.value : nil
+            return gliding ?? SystemVolume.get() ?? 0
         }
         engines[device] = engine
         for event in events {
             switch event {
-            case .began: begin(device, config)
+            case .began: begin(device, engine.strip.target, config)
             case .changed(let v): change(v, config)
             // Only a lifted finger glides. Letting go of the key stops right there.
             case .ended: finish(velocity: held ? engine.velocity(at: time, config: config) : 0,
@@ -147,13 +152,15 @@ public final class Controller {
         if activeDevice != nil, config.freezeCursor { pointer.hold() }
     }
 
-    private func begin(_ device: Int, _ config: Config) {
+    private func begin(_ device: Int, _ target: SliderTarget, _ config: Config) {
+        if target != activeTarget { endGlide() } // let the other strip finish its jump
         let caught = catchGlide()
         activeDevice = device
+        activeTarget = target
         media = nil
         pointer.begin(freeze: config.freezeCursor, blockClicks: config.blockClicks)
         usingNative = false
-        if config.target == .volume { beginVolume(config) } else { beginMedia(device, config, caught) }
+        if target == .volume { beginVolume(config) } else { beginMedia(device, config, caught) }
         // Never leave the cursor frozen if the trackpad goes quiet mid-slide.
         watchdog = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -183,14 +190,14 @@ public final class Controller {
     }
 
     private func beginMedia(_ device: Int, _ config: Config, _ caught: MediaItem?) {
-        let slide = MediaSlide(device: device, config: config)
+        let slide = MediaSlide(device: device, target: activeTarget, config: config)
         media = slide
         if let caught {
             slide.caughtGlide = true
             slide.moved = true // the jump it was gliding towards hasn't been made yet
             return loaded(.success(caught), slide)
         }
-        fetch(config.target) { [weak self] in self?.loaded($0, slide) }
+        fetch(slide.target) { [weak self] in self?.loaded($0, slide) }
     }
 
     private func loaded(_ result: Result<MediaItem, MediaFailure>, _ slide: MediaSlide) {
@@ -230,7 +237,7 @@ public final class Controller {
 
     private func showMedia(_ slide: MediaSlide, badge: String? = nil) {
         guard slide.config.showHUD, let item = slide.item, let fraction = slide.fraction else { return }
-        hud.show(.media(icon: slide.config.target == .spotify ? "music.note" : "play.rectangle.fill",
+        hud.show(.media(icon: slide.target == .spotify ? "music.note" : "play.rectangle.fill",
                         name: item.name, subtitle: item.subtitle, position: fraction * item.duration, duration: item.duration),
                  badge: badge, config: slide.config)
     }
@@ -302,7 +309,7 @@ public final class Controller {
 
     private func change(_ v: Double, _ config: Config) {
         let ok: Bool
-        if config.target != .volume {
+        if activeTarget != .volume {
             // Only preview here. Seeking on every frame would make playback stutter.
             guard let media else { return }
             media.moved = true
@@ -339,10 +346,10 @@ public final class Controller {
             media.ended = true
             media.velocity = velocity
             // With "jumps to finger position" a tap already means "go here".
-            media.tapped = tap && media.config.target == .spotify && media.config.mode == .relative
+            media.tapped = tap && media.target == .spotify && media.config.mode == .relative
                 && !media.caughtGlide
             if media.tapped { togglePlayback(media) } else if media.item != nil { release(media) }
-        } else if settings.config.target == .volume,
+        } else if activeTarget == .volume,
                   !startGlide(from: engines[device]?.value ?? 0, velocity: velocity, settings.config), !usingNative {
             hud.hide(after: 0.7)
         }

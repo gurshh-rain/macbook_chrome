@@ -16,7 +16,9 @@ public enum SliderEvent: Equatable {
 public struct SliderEngine {
     private var wasHeld = false
     private var seen: Set<Int32> = []
-    private var eligible: Set<Int32> = []
+    private var eligible: [Int32: Strip] = [:]
+    /// The strip of the current slide, or of the last one.
+    public private(set) var strip = Strip()
     private var activeID: Int32?
     private var lastPosition = 0.0
     public private(set) var value = 0.0
@@ -31,32 +33,33 @@ public struct SliderEngine {
     public var isActive: Bool { activeID != nil }
 
     public mutating func process(touches: [Touch], held: Bool, config: Config, time: Double = 0,
-                                 currentVolume: () -> Double) -> [SliderEvent] {
+                                 startValue: (SliderTarget) -> Double) -> [SliderEvent] {
         defer { wasHeld = held; seen = Set(touches.map(\.id)) }
 
         guard held else {
-            eligible = []
+            eligible = [:]
             return end()
         }
 
         // A finger counts if it is in the strip when it lands, or when the key goes down.
         // Fingers that merely wander into the strip do not.
-        eligible.formIntersection(touches.map(\.id))
+        eligible = eligible.filter { id, _ in touches.contains { $0.id == id } }
         for t in touches where !wasHeld || !seen.contains(t.id) {
-            if Self.inZone(t, config) { eligible.insert(t.id) }
+            if let strip = config.strip(at: t) { eligible[t.id] = strip }
         }
 
         if let id = activeID {
             guard let t = touches.first(where: { $0.id == id }) else { return end() }
-            record(Self.position(t, config), time)
-            return move(to: Self.position(t, config), config)
+            record(position(t, config), time)
+            return move(to: position(t, config), config)
         }
 
         // Single finger only, so modifier + two-finger scroll keeps working.
-        guard touches.count == 1, let t = touches.first, eligible.contains(t.id) else { return [] }
+        guard touches.count == 1, let t = touches.first, let landed = eligible[t.id] else { return [] }
+        strip = landed
         activeID = t.id
-        lastPosition = Self.position(t, config)
-        value = currentVolume()
+        lastPosition = position(t, config)
+        value = startValue(strip.target)
         travel = 0
         beganAt = time
         startPosition = lastPosition
@@ -113,17 +116,8 @@ public struct SliderEngine {
         return [.changed(new)]
     }
 
-    static func inZone(_ t: Touch, _ c: Config) -> Bool {
-        switch c.edge {
-        case .bottom: return t.y <= c.zoneSize
-        case .top: return t.y >= 1 - c.zoneSize
-        case .left: return t.x <= c.zoneSize
-        case .right: return t.x >= 1 - c.zoneSize
-        }
-    }
-
-    static func position(_ t: Touch, _ c: Config) -> Double {
-        let p = c.edge.isHorizontal ? t.x : t.y
+    private func position(_ t: Touch, _ c: Config) -> Double {
+        let p = strip.edge.isHorizontal ? t.x : t.y
         return c.inverted ? 1 - p : p
     }
 
