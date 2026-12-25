@@ -44,7 +44,22 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .topbar a { display: flex; align-items: center; gap: 8px; text-decoration: none; }
 
 .page { max-width: 1040px; margin: 0 auto; padding: 66px 24px 44px; }
-.mark { width: 108px; height: 108px; fill: var(--white); shape-rendering: crispEdges; }
+/* The pixel logo is a window onto two soft layers of color that turn at different speeds. */
+.mark {
+  --logo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' width='108' height='108' shape-rendering='crispEdges'%3E%3Cpath d='M15 0h6v1h-6zM12 1h12v1h-12zM9 2h7v1h-7zM20 2h1v1h-1zM23 2h4v1h-4zM8 3h6v1h-6zM20 3h1v1h-1zM25 3h3v1h-3zM7 4h5v1h-5zM20 4h1v1h-1zM27 4h2v1h-2zM6 5h5v1h-5zM20 5h1v1h-1zM28 5h2v1h-2zM5 6h5v1h-5zM20 6h1v1h-1zM29 6h2v1h-2zM4 7h5v1h-5zM20 7h2v1h-2zM30 7h2v1h-2zM3 8h6v1h-6zM21 8h1v1h-1zM30 8h3v1h-3zM3 9h5v1h-5zM21 9h1v1h-1zM31 9h2v1h-2zM2 10h6v1h-6zM21 10h1v1h-1zM31 10h3v1h-3zM2 11h5v1h-5zM21 11h1v1h-1zM31 11h3v1h-3zM1 12h6v1h-6zM21 12h1v1h-1zM31 12h4v1h-4zM1 13h6v1h-6zM21 13h1v1h-1zM31 13h4v1h-4zM1 14h5v1h-5zM21 14h1v1h-1zM31 14h4v1h-4zM1 15h5v1h-5zM21 15h1v1h-1zM31 15h4v1h-4zM0 16h6v1h-6zM21 16h1v1h-1zM31 16h5v1h-5zM0 17h6v1h-6zM21 17h1v1h-1zM30 17h6v1h-6zM0 18h6v1h-6zM21 18h1v1h-1zM30 18h6v1h-6zM0 19h6v1h-6zM20 19h2v1h-2zM29 19h7v1h-7zM1 20h5v1h-5zM20 20h1v1h-1zM28 20h7v1h-7zM1 21h5v1h-5zM20 21h1v1h-1zM27 21h8v1h-8zM1 22h5v1h-5zM20 22h1v1h-1zM26 22h2v1h-2zM32 22h3v1h-3zM1 23h6v1h-6zM20 23h1v1h-1zM25 23h2v1h-2zM32 23h3v1h-3zM2 24h5v1h-5zM19 24h2v1h-2zM24 24h2v1h-2zM32 24h2v1h-2zM2 25h5v1h-5zM19 25h1v1h-1zM23 25h2v1h-2zM32 25h2v1h-2zM3 26h5v1h-5zM18 26h2v1h-2zM22 26h2v1h-2zM31 26h2v1h-2zM3 27h5v1h-5zM18 27h1v1h-1zM21 27h1v1h-1zM30 27h3v1h-3zM4 28h5v1h-5zM17 28h4v1h-4zM30 28h2v1h-2zM5 29h5v1h-5zM17 29h3v1h-3zM29 29h2v1h-2zM6 30h5v1h-5zM16 30h3v1h-3zM28 30h2v1h-2zM7 31h5v1h-5zM16 31h2v1h-2zM27 31h2v1h-2zM8 32h5v1h-5zM15 32h2v1h-2zM25 32h3v1h-3zM9 33h7v1h-7zM23 33h4v1h-4zM12 34h12v1h-12zM15 35h6v1h-6z'/%3E%3C/svg%3E");
+  position: relative; overflow: hidden; width: 108px; height: 108px; background: #bf5af2;
+  -webkit-mask: var(--logo) 0 0 / 100% 100% no-repeat; mask: var(--logo) 0 0 / 100% 100% no-repeat;
+}
+.mark::before, .mark::after { content: ""; position: absolute; inset: -50%; will-change: transform; }
+.mark::before {
+  background: conic-gradient(#3d9bff, #bf5af2, #ff5c8a, #ff9f0a, #ff5c8a, #bf5af2, #3d9bff);
+  filter: blur(14px); animation: turn 14s linear infinite;
+}
+.mark::after {
+  background: radial-gradient(circle at 32% 38%, #8a6bff, transparent 34%), radial-gradient(circle at 66% 64%, #ff6fb5, transparent 30%);
+  animation: turn 9s linear infinite reverse;
+}
+@keyframes turn { to { transform: rotate(1turn); } }
 /* The font has one weight, so the title is thickened by half a pixel block. */
 h1 { text-shadow: .045em 0, 0 .045em, .045em .045em; font-size: 44px; line-height: 1.25; margin: 33px 0 8px; word-spacing: -.3em; }
 .lead { max-width: 62ch; color: var(--dim); margin-bottom: 22px; }
@@ -121,4 +136,4 @@ footer p { max-width: 78ch; margin: 16px auto 0; color: var(--dim); }
   h1 { font-size: 33px; }
   .links { justify-content: flex-start; }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .mark::before, .mark::after { animation: none; } }
