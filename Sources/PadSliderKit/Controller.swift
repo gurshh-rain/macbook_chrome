@@ -10,6 +10,7 @@ private final class MediaSlide {
     var fraction: Double? // where to jump when the finger lifts
     var moved = false
     var ended = false
+    var velocity = 0.0 // when the finger lifted
 
     init(device: Int, config: Config) {
         self.device = device
@@ -35,6 +36,9 @@ public final class Controller {
     private var lastFrame = Date()
     private var lastTick = 0
     private var media: MediaSlide?
+    private var glide: Glide?
+    private var glideTimer: Timer?
+    private var artworkURL: URL? // cover the bar should be showing
     private let mediaQueue = DispatchQueue(label: "media", qos: .userInitiated)
 
     // Shared with the trackpad thread.
@@ -66,11 +70,13 @@ public final class Controller {
 
     public func stop() {
         finish()
+        endGlide()
         trackpad.stop()
     }
 
     public func restartTrackpad() {
         finish()
+        endGlide()
         engines = [:]
         lock.withLock { heldDevices = [] }
         if settings.config.enabled {
@@ -86,7 +92,10 @@ public final class Controller {
             return sharedConfig
         }
         if old.enabled != new.enabled || old.externalTrackpads != new.externalTrackpads { restartTrackpad() }
-        if new.target != old.target { finish() }
+        if new.target != old.target {
+            finish()
+            endGlide()
+        }
         if new.target != old.target, new.target != .volume {
             // Contact the player now, so macOS asks for permission here and not mid-slide.
             fetch(new.target) { _ in }
@@ -111,34 +120,37 @@ public final class Controller {
             return held || was ? held : nil
         }
         guard let held else { return }
-        DispatchQueue.main.async { self.process(device: device, touches: touches, held: held) }
+        let time = ProcessInfo.processInfo.systemUptime
+        DispatchQueue.main.async { self.process(device: device, touches: touches, held: held, time: time) }
     }
 
-    private func process(device: Int, touches: [Touch], held: Bool) {
+    func process(device: Int, touches: [Touch], held: Bool, time: Double) {
         let config = settings.config
         guard config.enabled, activeDevice == nil || activeDevice == device else { return }
         lastFrame = Date()
         var engine = engines[device] ?? SliderEngine()
-        let events = engine.process(touches: touches, held: held, config: config) {
-            config.target == .volume ? SystemVolume.get() ?? 0 : 0.5 // media: corrected by rebase
+        let events = engine.process(touches: touches, held: held, config: config, time: time) {
+            config.target == .volume ? self.glide?.value ?? SystemVolume.get() ?? 0 : 0.5 // media: corrected by rebase
         }
         engines[device] = engine
         for event in events {
             switch event {
             case .began: begin(device, config)
             case .changed(let v): change(v, config)
-            case .ended: finish()
+            // Only a lifted finger glides. Letting go of the key stops right there.
+            case .ended: finish(velocity: held ? engine.velocity(at: time, config: config) : 0)
             }
         }
         if activeDevice != nil, config.freezeCursor { pointer.hold() }
     }
 
     private func begin(_ device: Int, _ config: Config) {
+        let caught = catchGlide()
         activeDevice = device
         media = nil
         pointer.begin(freeze: config.freezeCursor, blockClicks: config.blockClicks)
         usingNative = false
-        if config.target == .volume { beginVolume(config) } else { beginMedia(device, config) }
+        if config.target == .volume { beginVolume(config) } else { beginMedia(device, config, caught) }
         // Never leave the cursor frozen if the trackpad goes quiet mid-slide.
         watchdog = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -167,9 +179,13 @@ public final class Controller {
         }
     }
 
-    private func beginMedia(_ device: Int, _ config: Config) {
+    private func beginMedia(_ device: Int, _ config: Config, _ caught: MediaItem?) {
         let slide = MediaSlide(device: device, config: config)
         media = slide
+        if let caught {
+            slide.moved = true // the jump it was gliding towards hasn't been made yet
+            return loaded(.success(caught), slide)
+        }
         fetch(config.target) { [weak self] in self?.loaded($0, slide) }
     }
 
@@ -181,17 +197,28 @@ public final class Controller {
         case .success(let item):
             log.notice("media: ready after \(delay, privacy: .public) ms")
             slide.item = item
+            showArtwork(item.artworkURL)
             slide.fraction = engines[slide.device]?
                 .rebase(from: min(1, max(0, item.position / item.duration)), config: slide.config)
             lastTick = Int((slide.fraction ?? 0) * 10)
             showMedia(slide)
-            if slide.ended { commit(slide) } // a quick flick that finished first
+            if slide.ended { release(slide) } // a quick flick that finished first
         case .failure(let failure):
             log.notice("media: \(String(describing: failure), privacy: .public)")
             media = nil
             // Shown even with the bar turned off, or the slider would just seem dead.
             hud.show(.message(failure.message, icon: "exclamationmark.triangle.fill"), config: slide.config)
             hud.hide(after: 2.5)
+        }
+    }
+
+    private func showArtwork(_ url: URL?) {
+        artworkURL = url
+        hud.setArtwork(Artwork.cached(url)) // never the previous song's cover
+        guard let url else { return }
+        Artwork.load(url) { [weak self] image in
+            guard let self, self.artworkURL == url else { return }
+            self.hud.setArtwork(image)
         }
     }
 
@@ -202,12 +229,56 @@ public final class Controller {
                  config: slide.config)
     }
 
+    /// The finger is up: glide on if it was a flick, otherwise jump now.
+    private func release(_ slide: MediaSlide) {
+        if !startGlide(from: slide.fraction ?? 0, velocity: slide.velocity, slide.config) { commit(slide) }
+    }
+
     private func commit(_ slide: MediaSlide) {
         media = nil
         if slide.moved, let item = slide.item, let fraction = slide.fraction {
             mediaQueue.async { MediaPlayer.seek(item, to: fraction * item.duration) }
         }
         hud.hide(after: 0.7)
+    }
+
+    // MARK: Gliding
+
+    private func startGlide(from value: Double, velocity: Double, _ config: Config) -> Bool {
+        guard let new = Glide(value: value, velocity: velocity, config: config) else { return false }
+        glide = new
+        var last = ProcessInfo.processInfo.systemUptime
+        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
+            guard let self, var g = self.glide else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            let moving = g.step(now - last)
+            last = now
+            self.glide = g
+            self.change(g.value, config)
+            if !moving { self.endGlide() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        glideTimer = timer
+        return true
+    }
+
+    private func endGlide() {
+        guard glide != nil else { return }
+        glideTimer?.invalidate()
+        glideTimer = nil
+        glide = nil
+        if let media { commit(media) } else if !usingNative { hud.hide(after: 0.7) }
+    }
+
+    /// A new touch stops the glide. Returns the song or video at the time it had reached.
+    private func catchGlide() -> MediaItem? {
+        guard glide != nil else { return nil }
+        glideTimer?.invalidate()
+        glideTimer = nil
+        glide = nil
+        guard let media, var item = media.item, let fraction = media.fraction else { return nil }
+        item.position = fraction * item.duration
+        return item
     }
 
     private func change(_ v: Double, _ config: Config) {
@@ -231,13 +302,13 @@ public final class Controller {
         if tick != lastTick {
             lastTick = tick
             // Fall back to the gentler public API if the actuator is unavailable.
-            if config.haptics, ok, !trackpad.tick(config.hapticStrength, device: activeDevice) {
+            if config.haptics, ok, activeDevice != nil, !trackpad.tick(config.hapticStrength, device: activeDevice) {
                 NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
             }
         }
     }
 
-    private func finish() {
+    private func finish(velocity: Double = 0) {
         guard let device = activeDevice else { return }
         activeDevice = nil
         _ = engines[device]?.end()
@@ -246,8 +317,10 @@ public final class Controller {
         pointer.end()
         if let media {
             media.ended = true
-            if media.item != nil { commit(media) }
-        } else if !usingNative, settings.config.target == .volume {
+            media.velocity = velocity
+            if media.item != nil { release(media) }
+        } else if settings.config.target == .volume,
+                  !startGlide(from: engines[device]?.value ?? 0, velocity: velocity, settings.config), !usingNative {
             hud.hide(after: 0.7)
         }
     }

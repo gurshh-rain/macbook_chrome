@@ -39,7 +39,7 @@ public enum SliderTarget: String, Codable, CaseIterable {
     var title: String {
         switch self {
         case .volume: return "Volume"
-        case .spotify: return "Spotify Song Position"
+        case .spotify: return "Spotify"
         case .video: return "Video Position (YouTube etc.)"
         }
     }
@@ -77,6 +77,9 @@ public struct Config: Codable, Equatable {
     /// Relative mode: volume change for a full swipe across the pad (1 = 0–100%).
     public var sensitivity = 1.0
     public var inverted = false
+    /// Keep going for a moment after a flick. The amount scales the distance (1 = normal).
+    public var glide = true
+    public var glideAmount = 1.0
     public var freezeCursor = true
     public var blockClicks = false
     public var haptics = true

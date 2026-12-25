@@ -19,14 +19,15 @@ public struct SliderEngine {
     private var eligible: Set<Int32> = []
     private var activeID: Int32?
     private var lastPosition = 0.0
-    private var value = 0.0
+    public private(set) var value = 0.0
+    private var recent: [(time: Double, position: Double)] = []
     /// Relative movement since the slide began, not clamped. Kept after it ends.
     public private(set) var travel = 0.0
 
     public init() {}
     public var isActive: Bool { activeID != nil }
 
-    public mutating func process(touches: [Touch], held: Bool, config: Config,
+    public mutating func process(touches: [Touch], held: Bool, config: Config, time: Double = 0,
                                  currentVolume: () -> Double) -> [SliderEvent] {
         defer { wasHeld = held; seen = Set(touches.map(\.id)) }
 
@@ -44,6 +45,7 @@ public struct SliderEngine {
 
         if let id = activeID {
             guard let t = touches.first(where: { $0.id == id }) else { return end() }
+            record(Self.position(t, config), time)
             return move(to: Self.position(t, config), config)
         }
 
@@ -53,11 +55,27 @@ public struct SliderEngine {
         lastPosition = Self.position(t, config)
         value = currentVolume()
         travel = 0
+        recent = []
+        record(lastPosition, time)
         if config.mode == .absolute {
             value = Self.absolute(lastPosition)
             return [.began, .changed(value)]
         }
         return [.began]
+    }
+
+    private mutating func record(_ position: Double, _ time: Double) {
+        recent.append((time, position))
+        recent.removeAll { time - $0.time > 0.08 }
+    }
+
+    /// How fast the value was changing just before `time`, per second. Zero if the finger
+    /// had come to rest.
+    public func velocity(at time: Double, config: Config) -> Double {
+        guard let first = recent.first, let last = recent.last,
+              last.time - first.time > 0.01, time - last.time < 0.1 else { return 0 }
+        let scale = config.mode == .absolute ? 1 / 0.88 : config.sensitivity
+        return (last.position - first.position) / (last.time - first.time) * scale
     }
 
     /// Supplies the real starting value when it only became known after the slide began.

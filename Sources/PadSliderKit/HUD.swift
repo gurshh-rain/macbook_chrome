@@ -12,6 +12,7 @@ enum HUDContent: Equatable {
 final class HUDModel: ObservableObject {
     @Published var content = HUDContent.volume(0)
     @Published var tint = Color.accentColor
+    @Published var artwork: NSImage?
 }
 
 struct HUDView: View {
@@ -31,7 +32,13 @@ struct HUDView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 17, weight: .medium)).frame(width: 26)
+            if case .media = model.content, let artwork = model.artwork {
+                Image(nsImage: artwork).resizable().scaledToFill()
+                    .frame(width: 40, height: 40)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            } else {
+                Image(systemName: icon).font(.system(size: 17, weight: .medium)).frame(width: 26)
+            }
             switch model.content {
             case .volume(let v):
                 bar(v)
@@ -109,6 +116,8 @@ final class HUD {
         panel.alphaValue = 1
         panel.orderFrontRegardless()
     }
+
+    func setArtwork(_ image: NSImage?) { model.artwork = image }
 
     func hide(after delay: TimeInterval) {
         hideWork?.cancel()

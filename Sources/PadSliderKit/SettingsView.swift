@@ -92,6 +92,10 @@ public struct SettingsView: View {
                 if settings.config.mode == .relative {
                     percentSlider("Sensitivity", $settings.config.sensitivity, 0.25...3)
                 }
+                Toggle("Glide to a stop after a flick", isOn: $settings.config.glide)
+                if settings.config.glide {
+                    percentSlider("Glide distance", $settings.config.glideAmount, 0.25...2)
+                }
                 Toggle("Reverse direction", isOn: $settings.config.inverted)
                 Toggle("Haptic ticks every 10%", isOn: $settings.config.haptics)
                 if settings.config.haptics {

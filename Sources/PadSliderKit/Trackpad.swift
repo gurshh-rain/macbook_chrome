@@ -84,6 +84,8 @@ public final class Trackpad {
     @discardableResult
     public func tick(_ strength: HapticStrength, device: Int? = nil) -> Bool {
         guard let device = device ?? running.first.map({ Int(bitPattern: $0) }),
+              // The device may have gone since its last touch; asking about it would crash.
+              running.contains(where: { Int(bitPattern: $0) == device }),
               let actuate = Self.function("MTActuatorActuate", Actuate.self) else { return false }
         if actuators[device] == nil { actuators[device] = openActuator(device) }
         guard let actuator = actuators[device] else { return false }

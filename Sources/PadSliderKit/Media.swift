@@ -6,6 +6,7 @@ public struct MediaItem {
     public var name: String
     public var position: Double // seconds
     public var duration: Double // seconds
+    public var artworkURL: URL?
     var player: MediaPlayer
 }
 
@@ -77,7 +78,11 @@ public struct MediaPlayer: Equatable {
             output = """
                 if player state is stopped then return ""
                 set t to current track
-                return (id of t) & linefeed & (round (player position * 1000)) & linefeed & (duration of t) & linefeed & (name of t)
+                set art to ""
+                try
+                    set art to artwork url of t
+                end try
+                return (id of t) & linefeed & (round (player position * 1000)) & linefeed & (duration of t) & linefeed & (name of t) & linefeed & art
                 """
         case .quickTime:
             output = """
@@ -89,11 +94,12 @@ public struct MediaPlayer: Equatable {
         }
         return run(output, [Self.readScript]).flatMap { text in
             if text == "unsupported" { return .failure(.unsupportedSite) }
-            let parts = text.split(separator: "\n", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
-            guard parts.count == 4, let position = Double(parts[1]), let duration = Double(parts[2]), duration > 0
+            let parts = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            guard parts.count >= 4, let position = Double(parts[1]), let duration = Double(parts[2]), duration > 0
             else { return .failure(.nothingPlaying(name)) }
             return .success(MediaItem(id: parts[0], name: parts[3], position: position / 1000,
-                                      duration: duration / 1000, player: self))
+                                      duration: duration / 1000,
+                                      artworkURL: parts.count > 4 ? URL(string: parts[4]) : nil, player: self))
         }
     }
 

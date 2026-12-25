@@ -42,14 +42,20 @@ public final class NativeVolume {
 
     private func pump() {
         guard Date() < deadline, let now = SystemVolume.get().map(Self.level) else {
-            timer?.invalidate()
-            timer = nil
-            inFlight = nil
-            return
+            return finish()
         }
         if let f = inFlight, now != f.level, Date().timeIntervalSince(f.sent) < 0.2 { return }
+        if now != target { return step(up: target > now) }
+        // Arrived. Stop once the last step has surely landed, so that volume changes made
+        // elsewhere (the volume keys, say) are left alone.
+        if let f = inFlight, Date().timeIntervalSince(f.sent) < 0.12 { return }
+        finish()
+    }
+
+    private func finish() {
+        timer?.invalidate()
+        timer = nil
         inFlight = nil
-        if now != target { step(up: target > now) }
     }
 
     private func step(up: Bool) {

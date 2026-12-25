@@ -1,5 +1,5 @@
 // Run with: swift run Checks
-import Foundation
+import AppKit
 import JavaScriptCore
 import PadSliderKit
 
@@ -68,6 +68,7 @@ do {
     var old = try! JSONSerialization.jsonObject(with: d.data(forKey: "config")!) as! [String: Any]
     old["hapticStrength"] = nil
     old["target"] = nil
+    old["glide"] = nil
     d.set(try! JSONSerialization.data(withJSONObject: old), forKey: "config")
     let upgraded = Settings(defaults: d).config
     check("older settings still load", upgraded.zoneSize == 0.4 && upgraded.hapticStrength == .medium && upgraded.target == .volume)
@@ -110,6 +111,11 @@ if let original = SystemVolume.get(), NativeVolume.isAvailable {
     native.begin(volume: 0)
     native.move(to: 0.25)
     report("jump from 0", arrival(0.25))
+    native.move(to: 0.2)
+    wait(0.4)
+    SystemVolume.set(0.1)
+    wait(0.5)
+    check("later volume changes are left alone", abs((SystemVolume.get() ?? -1) - 0.1) < 0.02)
     SystemVolume.set(0.02)
     SystemVolume.set(original)
     check("restore system volume again", abs((SystemVolume.get() ?? -1) - original) < 0.04)
@@ -122,6 +128,30 @@ do {
     _ = run(&e, at(0.5, 0.1))
     check("late start value keeps earlier movement", abs(e.rebase(from: 0.2, config: base) - 0.3) < 0.001)
     check("slide continues from there", near(run(&e, at(0.6, 0.1)), 0.4))
+}
+do {
+    func slide(_ xs: [Double]) -> Double { // one frame every 8 ms, then lift
+        var e = SliderEngine()
+        var t = 100.0
+        for x in xs { _ = e.process(touches: at(x, 0.1), held: true, config: base, time: t) { 0.5 }; t += 0.008 }
+        _ = e.process(touches: [], held: true, config: base, time: t) { 0.5 }
+        return e.velocity(at: t, config: base)
+    }
+    let flick = (0..<15).map { 0.2 + Double($0) * 0.008 } // 1 pad width per second
+    check("flick speed is measured", abs(slide(flick) - 1) < 0.01)
+    check("finger resting before lift: no speed", slide(flick + Array(repeating: 0.312, count: 15)) == 0)
+    check("slow slide: no glide", Glide(value: 0.5, velocity: 0.2, config: base) == nil)
+    var off = base; off.glide = false
+    check("glide turned off", Glide(value: 0.5, velocity: 2, config: off) == nil)
+
+    var g = Glide(value: 0.2, velocity: 1, config: base)!
+    var gaps: [Double] = [], last = g.value, moving = true
+    while moving, gaps.count < 1000 { moving = g.step(1.0 / 60); gaps.append(g.value - last); last = g.value }
+    check("glide eases out (ends at \(g.value), \(gaps.count * 1000 / 60) ms)",
+          abs(g.value - 0.5) < 0.01 && zip(gaps, gaps.dropFirst()).allSatisfy { $0 > $1 })
+    var end = Glide(value: 0.9, velocity: 3, config: base)!
+    while end.step(1.0 / 60) {}
+    check("glide stops at 100%", end.value == 1)
 }
 do {
     // The browser scripts, run against a stand-in page.
@@ -148,6 +178,11 @@ switch MediaPlayer.spotify.current() {
 case .success(let s):
     print("      Spotify: \(s.position) of \(s.duration) s, answered in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
     check("Spotify song times make sense", s.duration > 5 && s.position >= 0 && s.position <= s.duration + 1)
+    var cover: NSImage?
+    if let url = s.artworkURL { Artwork.load(url) { cover = $0 } }
+    let limit = Date().addingTimeInterval(8)
+    while cover == nil, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    check("Spotify cover loads", cover != nil)
 case .failure(let f): print("skip  Spotify (\(f))")
 }
 do {
