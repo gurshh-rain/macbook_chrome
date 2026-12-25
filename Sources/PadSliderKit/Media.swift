@@ -6,6 +6,7 @@ public struct MediaItem {
     public var name: String
     public var position: Double // seconds
     public var duration: Double // seconds
+    public var subtitle = "" // artist or website
     public var artworkURL: URL?
     var player: MediaPlayer
 }
@@ -46,7 +47,9 @@ public struct MediaPlayer: Equatable {
     ]
 
     var isRunning: Bool {
-        !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+        // Not NSRunningApplication.runningApplications(withBundleIdentifier:), which now and
+        // then comes back empty for an open app when called twice in quick succession.
+        NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == bundleID }
     }
 
     /// The app in front if it can play video, otherwise every open one that can.
@@ -82,7 +85,7 @@ public struct MediaPlayer: Equatable {
                 try
                     set art to artwork url of t
                 end try
-                return (id of t) & linefeed & (round (player position * 1000)) & linefeed & (duration of t) & linefeed & (name of t) & linefeed & art
+                return (id of t) & linefeed & (round (player position * 1000)) & linefeed & (duration of t) & linefeed & (name of t) & linefeed & art & linefeed & (artist of t)
                 """
         case .quickTime:
             output = """
@@ -97,9 +100,15 @@ public struct MediaPlayer: Equatable {
             let parts = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             guard parts.count >= 4, let position = Double(parts[1]), let duration = Double(parts[2]), duration > 0
             else { return .failure(.nothingPlaying(name)) }
-            return .success(MediaItem(id: parts[0], name: parts[3], position: position / 1000,
-                                      duration: duration / 1000,
-                                      artworkURL: parts.count > 4 ? URL(string: parts[4]) : nil, player: self))
+            var item = MediaItem(id: parts[0], name: parts[3], position: position / 1000,
+                                 duration: duration / 1000, player: self)
+            if parts.count > 5 {
+                item.artworkURL = URL(string: parts[4])
+                item.subtitle = parts[5]
+            } else if let host = URL(string: item.id)?.host {
+                item.subtitle = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            }
+            return .success(item)
         }
     }
 
@@ -118,6 +127,21 @@ public struct MediaPlayer: Equatable {
         case .chromium, .safari:
             _ = player.run(player.runJavaScript, [seekScript(id: item.id, milliseconds: ms)])
         }
+    }
+
+    /// Spotify only. Returns true if it is playing afterwards, nil if that failed.
+    static func togglePlayback() -> Bool? {
+        guard spotify.isRunning else { return nil }
+        let result = spotify.run("""
+            if player state is playing then
+                pause
+                return "paused"
+            end if
+            play
+            return "playing"
+            """, [])
+        guard case .success(let state) = result else { return nil }
+        return state == "playing"
     }
 
     // MARK: Browser scripts

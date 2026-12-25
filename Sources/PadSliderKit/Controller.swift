@@ -10,6 +10,8 @@ private final class MediaSlide {
     var fraction: Double? // where to jump when the finger lifts
     var moved = false
     var ended = false
+    var tapped = false
+    var caughtGlide = false
     var velocity = 0.0 // when the finger lifted
 
     init(device: Int, config: Config) {
@@ -138,7 +140,8 @@ public final class Controller {
             case .began: begin(device, config)
             case .changed(let v): change(v, config)
             // Only a lifted finger glides. Letting go of the key stops right there.
-            case .ended: finish(velocity: held ? engine.velocity(at: time, config: config) : 0)
+            case .ended: finish(velocity: held ? engine.velocity(at: time, config: config) : 0,
+                                 tap: held && engine.isTap(at: time))
             }
         }
         if activeDevice != nil, config.freezeCursor { pointer.hold() }
@@ -183,6 +186,7 @@ public final class Controller {
         let slide = MediaSlide(device: device, config: config)
         media = slide
         if let caught {
+            slide.caughtGlide = true
             slide.moved = true // the jump it was gliding towards hasn't been made yet
             return loaded(.success(caught), slide)
         }
@@ -202,9 +206,11 @@ public final class Controller {
                 .rebase(from: min(1, max(0, item.position / item.duration)), config: slide.config)
             lastTick = Int((slide.fraction ?? 0) * 10)
             showMedia(slide)
-            if slide.ended { release(slide) } // a quick flick that finished first
+            if slide.ended, !slide.tapped { release(slide) } // a quick flick that finished first
         case .failure(let failure):
             log.notice("media: \(String(describing: failure), privacy: .public)")
+            // A tap can still start Spotify when it has no current song.
+            if slide.tapped, case .nothingPlaying = failure { return }
             media = nil
             // Shown even with the bar turned off, or the slider would just seem dead.
             hud.show(.message(failure.message, icon: "exclamationmark.triangle.fill"), config: slide.config)
@@ -222,11 +228,24 @@ public final class Controller {
         }
     }
 
-    private func showMedia(_ slide: MediaSlide) {
+    private func showMedia(_ slide: MediaSlide, badge: String? = nil) {
         guard slide.config.showHUD, let item = slide.item, let fraction = slide.fraction else { return }
         hud.show(.media(icon: slide.config.target == .spotify ? "music.note" : "play.rectangle.fill",
-                        name: item.name, position: fraction * item.duration, duration: item.duration),
-                 config: slide.config)
+                        name: item.name, subtitle: item.subtitle, position: fraction * item.duration, duration: item.duration),
+                 badge: badge, config: slide.config)
+    }
+
+    private func togglePlayback(_ slide: MediaSlide) {
+        mediaQueue.async {
+            let playing = MediaPlayer.togglePlayback()
+            DispatchQueue.main.async {
+                self.log.notice("tap: playing = \(playing.map(String.init) ?? "failed", privacy: .public)")
+                guard self.media === slide else { return } // a newer touch owns the bar
+                self.media = nil
+                if let playing { self.showMedia(slide, badge: playing ? "play.fill" : "pause.fill") }
+                self.hud.hide(after: 1)
+            }
+        }
     }
 
     /// The finger is up: glide on if it was a flick, otherwise jump now.
@@ -308,9 +327,10 @@ public final class Controller {
         }
     }
 
-    private func finish(velocity: Double = 0) {
+    private func finish(velocity: Double = 0, tap: Bool = false) {
         guard let device = activeDevice else { return }
         activeDevice = nil
+        log.notice("lift: velocity \(velocity, privacy: .public), tap \(tap, privacy: .public)")
         _ = engines[device]?.end()
         watchdog?.invalidate()
         watchdog = nil
@@ -318,7 +338,10 @@ public final class Controller {
         if let media {
             media.ended = true
             media.velocity = velocity
-            if media.item != nil { release(media) }
+            // With "jumps to finger position" a tap already means "go here".
+            media.tapped = tap && media.config.target == .spotify && media.config.mode == .relative
+                && !media.caughtGlide
+            if media.tapped { togglePlayback(media) } else if media.item != nil { release(media) }
         } else if settings.config.target == .volume,
                   !startGlide(from: engines[device]?.value ?? 0, velocity: velocity, settings.config), !usingNative {
             hud.hide(after: 0.7)

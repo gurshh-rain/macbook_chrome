@@ -20,6 +20,9 @@ public struct SliderEngine {
     private var activeID: Int32?
     private var lastPosition = 0.0
     public private(set) var value = 0.0
+    private var beganAt = 0.0
+    private var startPosition = 0.0
+    private var farthest = 0.0 // from startPosition, in pad widths
     private var recent: [(time: Double, position: Double)] = []
     /// Relative movement since the slide began, not clamped. Kept after it ends.
     public private(set) var travel = 0.0
@@ -55,6 +58,9 @@ public struct SliderEngine {
         lastPosition = Self.position(t, config)
         value = currentVolume()
         travel = 0
+        beganAt = time
+        startPosition = lastPosition
+        farthest = 0
         recent = []
         record(lastPosition, time)
         if config.mode == .absolute {
@@ -65,9 +71,13 @@ public struct SliderEngine {
     }
 
     private mutating func record(_ position: Double, _ time: Double) {
+        farthest = max(farthest, abs(position - startPosition))
         recent.append((time, position))
         recent.removeAll { time - $0.time > 0.08 }
     }
+
+    /// Whether the slide that ended at `time` was just a quick tap in one spot.
+    public func isTap(at time: Double) -> Bool { time - beganAt < 0.3 && farthest < 0.015 }
 
     /// How fast the value was changing just before `time`, per second. Zero if the finger
     /// had come to rest.

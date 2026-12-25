@@ -40,7 +40,15 @@ public enum SliderTarget: String, Codable, CaseIterable {
         switch self {
         case .volume: return "Volume"
         case .spotify: return "Spotify"
-        case .video: return "Video Position (YouTube etc.)"
+        case .video: return "Video"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .volume: return "speaker.wave.2.fill"
+        case .spotify: return "music.note"
+        case .video: return "play.rectangle.fill"
         }
     }
 }

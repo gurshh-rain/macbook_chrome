@@ -1,8 +1,13 @@
 import ServiceManagement
 import SwiftUI
 
-/// Values that live in the system rather than in Config.
+enum SettingsTab: String, CaseIterable {
+    case gesture, movement, bar, general
+}
+
+/// Window state, and values that live in the system rather than in Config.
 final class SystemState: ObservableObject {
+    @Published var tab = SettingsTab.gesture
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
     @Published var accessibility = PointerGuard.canBlockClicks
     @Published var loginError: String?
@@ -24,6 +29,7 @@ final class SystemState: ObservableObject {
 }
 
 public struct SettingsView: View {
+    static let size = CGSize(width: 520, height: 750)
     @ObservedObject var settings: Settings
     @ObservedObject var system: SystemState
 
@@ -36,135 +42,198 @@ public struct SettingsView: View {
         self.system = system
     }
 
+    private var tint: Color { Color(hex: settings.config.tintHex) }
+    private var target: SliderTarget { settings.config.target }
+
     public var body: some View {
-        Form {
-            Section {
-                PadPreview(config: settings.config).frame(maxWidth: .infinity).padding(.vertical, 6)
-                Toggle("Enabled", isOn: $settings.config.enabled)
-                Picker("Slider controls", selection: $settings.config.target) {
-                    ForEach(SliderTarget.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                if settings.config.target != .volume {
-                    Text("Slide to preview a time, then lift your finger to jump there.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                if settings.config.target == .video {
-                    Text("""
-                        Works with the front tab in Google Chrome or Safari, and with QuickTime. \
-                        Browsers need “Allow JavaScript from Apple Events” turned on:
-                        • Google Chrome: View → Developer
-                        • Safari: Settings → Developer (first turn on Advanced → Show features for web developers)
-                        """)
-                        .font(.callout).foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            header
+            PillPicker(title: "Section", selection: $system.tab, tint: tint, fillsWidth: true,
+                       options: SettingsTab.allCases.map { ($0, $0.rawValue.capitalized) })
+            .padding(.horizontal, 20)
+            Form {
+                switch system.tab {
+                case .gesture: gesture
+                case .movement: movement
+                case .bar: bar
+                case .general: general
                 }
             }
-
-            Section("Activation") {
-                LabeledContent("Hold") {
-                    HStack(spacing: 6) {
-                        ForEach(Modifier.allCases, id: \.self) { m in
-                            Toggle(m.symbol, isOn: binding(for: m)).toggleStyle(.button)
-                                .accessibilityLabel(m.rawValue)
-                        }
-                    }
-                }
-                Picker("Edge", selection: $settings.config.edge) {
-                    ForEach(PadEdge.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                }
-                percentSlider("Strip size", $settings.config.zoneSize, 0.1...0.6)
-                if settings.config.modifiers == [.fn] {
-                    HStack {
-                        Text("If fn also opens emoji or dictation, set “Press 🌐 key to” to “Do Nothing”.")
-                            .font(.callout).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Keyboard Settings…") {
-                            open("x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
-                        }
-                    }
-                }
-            }
-
-            Section("Sliding") {
-                Picker("Touching the strip", selection: $settings.config.mode) {
-                    Text(settings.config.target == .volume ? "Adjusts from current volume" : "Adjusts from current time").tag(SlideMode.relative)
-                    Text("Jumps to finger position").tag(SlideMode.absolute)
-                }
-                if settings.config.mode == .relative {
-                    percentSlider("Sensitivity", $settings.config.sensitivity, 0.25...3)
-                }
-                Toggle("Glide to a stop after a flick", isOn: $settings.config.glide)
-                if settings.config.glide {
-                    percentSlider("Glide distance", $settings.config.glideAmount, 0.25...2)
-                }
-                Toggle("Reverse direction", isOn: $settings.config.inverted)
-                Toggle("Haptic ticks every 10%", isOn: $settings.config.haptics)
-                if settings.config.haptics {
-                    Picker("Haptic strength", selection: $settings.config.hapticStrength) {
-                        ForEach(HapticStrength.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                    }
-                }
-                Toggle("Hold cursor still while sliding", isOn: $settings.config.freezeCursor)
-                Toggle("Ignore clicks while sliding", isOn: $settings.config.blockClicks)
-                if settings.config.blockClicks, !system.accessibility {
-                    HStack {
-                        Text("Ignoring clicks needs Accessibility permission.")
-                            .font(.callout).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Allow…") { PointerGuard.requestAccess() }
-                    }
-                }
-            }
-
-            Section("On-screen display") {
-                Toggle(settings.config.target == .volume ? "Show volume bar" : "Show position bar", isOn: $settings.config.showHUD)
-                if settings.config.showHUD, settings.config.target == .volume {
-                    Picker("Style", selection: $settings.config.hudStyle) {
-                        Text("macOS").tag(HUDStyle.system)
-                        Text("Custom").tag(HUDStyle.custom)
-                    }
-                }
-                if settings.config.showHUD, settings.config.target == .volume,
-                   settings.config.hudStyle == .system, !system.accessibility {
-                    HStack {
-                        Text("The macOS bar needs Accessibility permission. Until then, the custom bar is used.")
-                            .font(.callout).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Allow…") { PointerGuard.requestAccess() }
-                    }
-                }
-                if settings.config.showHUD,
-                   settings.config.hudStyle == .custom || settings.config.target != .volume {
-                    Picker("Position", selection: $settings.config.hudPosition) {
-                        ForEach(HUDPosition.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                    }
-                    ColorPicker("Color", selection: Binding(
-                        get: { Color(hex: settings.config.tintHex) },
-                        set: { if let hex = $0.hex { settings.config.tintHex = hex } }
-                    ), supportsOpacity: false)
-                }
-            }
-
-            Section("General") {
-                Toggle("Use external Magic devices too", isOn: $settings.config.externalTrackpads)
-                Toggle("Open at login", isOn: Binding(
-                    get: { system.launchAtLogin }, set: { system.setLaunchAtLogin($0) }))
-                if let error = system.loginError {
-                    Text(error).font(.callout).foregroundStyle(.red)
-                }
-                Button("Reset to Defaults") { settings.config = Config() }
-            }
+            .formStyle(.grouped)
         }
-        .formStyle(.grouped)
-        .frame(width: 480, height: 680)
+        .buttonStyle(PillButtonStyle(tint: tint))
+        .tint(tint)
+        .frame(width: Self.size.width, height: Self.size.height)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             system.refresh()
         }
     }
 
-    private func percentSlider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
-        LabeledContent(title) {
+    // MARK: Header
+
+    private var header: some View {
+        VStack(spacing: 14) {
             HStack {
-                Slider(value: value, in: range).labelsHidden().accessibilityLabel(title)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(summary).font(.headline)
+                    Text("Click an edge to move the strip, or drag to resize it").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("Enabled", isOn: $settings.config.enabled).toggleStyle(.switch).labelsHidden()
+            }
+            PadEditor(config: $settings.config)
+            HStack(spacing: 10) {
+                ForEach(SliderTarget.allCases, id: \.self) { TargetPill(target: $0, tint: tint, selection: $settings.config.target) }
+            }
+            notice
+        }
+        .padding(20)
+    }
+
+    private var summary: String {
+        guard settings.config.enabled else { return "Slider is off" }
+        let keys = Modifier.allCases.filter(settings.config.modifiers.contains).map(\.symbol).joined(separator: " ")
+        return "Hold \(keys) and slide along the \(settings.config.edge.rawValue) edge"
+    }
+
+    /// The one thing worth knowing about the chosen target, or what it still needs.
+    @ViewBuilder private var notice: some View {
+        switch target {
+        case .volume where settings.config.showHUD && settings.config.hudStyle == .system && !system.accessibility:
+            Notice(icon: "exclamationmark.triangle.fill", color: .orange,
+                   text: "The macOS volume bar needs Accessibility permission.") {
+                Button("Allow…") { allowAccessibility() }.buttonStyle(PillButtonStyle(tint: tint, filled: true))
+            }
+        case .volume:
+            Notice(icon: "speaker.wave.2.fill", text: "Slide to change the volume.") {}
+        case .spotify:
+            Notice(icon: "hand.tap.fill", text: settings.config.mode == .relative
+                ? "Slide, then lift to jump. Tap to play or pause." : "Slide, then lift to jump.") {}
+        case .video:
+            Notice(icon: "info.circle.fill",
+                   text: "Slide, then lift to jump. Browsers need a setting turned on.") {
+                HelpButton()
+            }
+        }
+    }
+
+    // MARK: Tabs
+
+    @ViewBuilder private var gesture: some View {
+        Section {
+            Row("Hold") {
+                HStack(spacing: 6) {
+                    ForEach(Modifier.allCases, id: \.self) { m in
+                        KeyCap(symbol: m.symbol, name: m.rawValue, tint: tint, isOn: binding(for: m))
+                    }
+                }
+            }
+            pills("Edge", $settings.config.edge, PadEdge.allCases.map { ($0, $0.rawValue.capitalized) })
+            percentSlider("Strip size", $settings.config.zoneSize, 0.1...0.6)
+        } footer: {
+            if settings.config.modifiers == [.fn] {
+                HStack {
+                    Text("If fn also opens emoji, set “Press 🌐 key to” to “Do Nothing”.")
+                        .multilineTextAlignment(.leading)
+                    Spacer()
+                    Button("Keyboard Settings…") { open("x-apple.systempreferences:com.apple.Keyboard-Settings.extension") }
+                }
+                .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        Section("While sliding") {
+            Toggle("Hold the cursor still", isOn: $settings.config.freezeCursor)
+            Toggle("Ignore clicks", isOn: $settings.config.blockClicks)
+            if settings.config.blockClicks, !system.accessibility {
+                Row("Needs Accessibility permission") { Button("Allow…") { allowAccessibility() } }
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var movement: some View {
+        Section {
+            pills("When touched", $settings.config.mode,
+                  [(.relative, target == .volume ? "Keep volume" : "Keep time"), (.absolute, "Jump to finger")])
+            if settings.config.mode == .relative {
+                percentSlider("Sensitivity", $settings.config.sensitivity, 0.25...3)
+            }
+            Toggle("Reverse direction", isOn: $settings.config.inverted)
+        }
+        Section {
+            Toggle("Glide after a flick", isOn: $settings.config.glide)
+            if settings.config.glide {
+                percentSlider("Glide distance", $settings.config.glideAmount, 0.25...2)
+            }
+        }
+        Section {
+            Toggle("Haptic ticks", isOn: $settings.config.haptics)
+            if settings.config.haptics {
+                pills("Strength", $settings.config.hapticStrength,
+                      HapticStrength.allCases.map { ($0, $0.rawValue.capitalized) })
+            }
+        }
+    }
+
+    @ViewBuilder private var bar: some View {
+        Section {
+            Toggle(target == .volume ? "Show volume bar" : "Show position bar", isOn: $settings.config.showHUD)
+            if settings.config.showHUD, target == .volume {
+                pills("Style", $settings.config.hudStyle, [(.system, "macOS"), (.custom, "Custom")])
+            }
+            if settings.config.showHUD, target != .volume || settings.config.hudStyle == .custom {
+                pills("Position", $settings.config.hudPosition,
+                      HUDPosition.allCases.map { ($0, $0.rawValue.capitalized) })
+            }
+        }
+        Section {
+            Row("Color") { Swatches(hex: $settings.config.tintHex) }
+        } footer: {
+            if target == .volume, settings.config.hudStyle == .system {
+                Text("macOS draws its own volume bar, so the color applies to the other bars and this window.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var general: some View {
+        Section {
+            Toggle("Open at login", isOn: Binding(
+                get: { system.launchAtLogin }, set: { system.setLaunchAtLogin($0) }))
+            if let error = system.loginError { Text(error).font(.callout).foregroundStyle(.red) }
+            Toggle("Use external Magic devices too", isOn: $settings.config.externalTrackpads)
+        }
+        Section("Permissions") {
+            Row("Accessibility") {
+                if system.accessibility {
+                    Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                } else {
+                    Button("Allow…") { allowAccessibility() }
+                }
+            }
+            Row("Spotify and browsers") {
+                Button("Open Automation…") { open("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") }
+            }
+        }
+        Section {
+            Row("All settings") {
+                Button("Reset to Defaults") { settings.config = Config() }
+            }
+        }
+    }
+
+    // MARK: Pieces
+
+    private func pills<V: Hashable>(_ title: String, _ value: Binding<V>, _ options: [(V, String)]) -> some View {
+        Row(title) {
+            PillPicker(title: title, selection: value, tint: tint, options: options.map { (value: $0.0, label: $0.1) })
+        }
+    }
+
+    private func percentSlider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
+        Row(title) {
+            HStack {
+                Slider(value: value, in: range).labelsHidden().frame(width: 210).accessibilityLabel(title)
                 Text("\(Int((value.wrappedValue * 100).rounded()))%").monospacedDigit()
                     .frame(width: 44, alignment: .trailing)
             }
@@ -181,35 +250,12 @@ public struct SettingsView: View {
             })
     }
 
+    private func allowAccessibility() {
+        PointerGuard.requestAccess()
+        open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    }
+
     private func open(_ url: String) {
         if let url = URL(string: url) { NSWorkspace.shared.open(url) }
-    }
-}
-
-/// A small drawing of the trackpad with the active strip highlighted.
-struct PadPreview: View {
-    let config: Config
-    private let size = CGSize(width: 220, height: 138)
-
-    var body: some View {
-        let horizontal = config.edge.isHorizontal
-        let alignment: Alignment = {
-            switch config.edge {
-            case .bottom: return .bottom
-            case .top: return .top
-            case .left: return .leading
-            case .right: return .trailing
-            }
-        }()
-        ZStack(alignment: alignment) {
-            Rectangle().fill(.primary.opacity(0.06))
-            Rectangle().fill(Color(hex: config.tintHex).opacity(config.enabled ? 0.85 : 0.25))
-                .frame(width: horizontal ? size.width : size.width * config.zoneSize,
-                       height: horizontal ? size.height * config.zoneSize : size.height)
-        }
-        .frame(width: size.width, height: size.height)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.2)))
-        .accessibilityLabel("Slider strip on the \(config.edge.rawValue) edge")
     }
 }

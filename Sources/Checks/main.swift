@@ -141,6 +141,17 @@ do {
     check("flick speed is measured", abs(slide(flick) - 1) < 0.01)
     check("finger resting before lift: no speed", slide(flick + Array(repeating: 0.312, count: 15)) == 0)
     check("slow slide: no glide", Glide(value: 0.5, velocity: 0.2, config: base) == nil)
+    func tap(_ xs: [Double], frame: Double) -> Bool {
+        var e = SliderEngine()
+        var t = 100.0
+        for x in xs { _ = e.process(touches: at(x, 0.1), held: true, config: base, time: t) { 0.5 }; t += frame }
+        _ = e.process(touches: [], held: true, config: base, time: t) { 0.5 }
+        return e.isTap(at: t)
+    }
+    check("quick touch is a tap", tap([0.5, 0.503, 0.504, 0.502], frame: 0.02))
+    check("long touch is not a tap", !tap([0.5, 0.5, 0.5, 0.5], frame: 0.1))
+    check("flick is not a tap", !tap([0.5, 0.52, 0.55, 0.6], frame: 0.02))
+    check("there and back is not a tap", !tap([0.5, 0.55, 0.5], frame: 0.02))
     var off = base; off.glide = false
     check("glide turned off", Glide(value: 0.5, velocity: 2, config: off) == nil)
 

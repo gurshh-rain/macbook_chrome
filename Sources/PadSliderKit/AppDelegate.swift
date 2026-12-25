@@ -25,6 +25,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         for target in SliderTarget.allCases {
             let item = NSMenuItem(title: target.title, action: #selector(chooseTarget), keyEquivalent: "")
             item.representedObject = target.rawValue
+            item.image = NSImage(systemSymbolName: target.symbol, accessibilityDescription: nil)
             targetItems.append(item)
             menu.addItem(item)
         }
