@@ -101,6 +101,40 @@ do {
     check("the last strip stays", d.strips.count == 1)
 }
 do {
+    // On a pasteboard of its own, so the real clipboard is left alone.
+    let board = NSPasteboard.withUniqueName(), history = ClipboardHistory(pasteboard: board)
+    func copy(_ text: String, _ extra: String? = nil) {
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        if let extra { item.setString("", forType: .init(extra)) }
+        board.clearContents()
+        board.writeObjects([item])
+        history.update()
+    }
+    ["one", "two", "three"].forEach { copy($0) }
+    check("clipboard: newest first", history.clips.map(\.text) == ["three", "two", "one"])
+    history.update()
+    check("clipboard: nothing new, nothing added", history.clips.count == 3 && history.current == history.clips[0].id)
+    let picked = history.select(history.clips[2])
+    check("clipboard: picking puts it back", picked && board.string(forType: .string) == "one" && history.clips.map(\.text) == ["one", "three", "two"])
+    history.update()
+    check("clipboard: picking isn't a new copy", history.clips.count == 3)
+    copy("two")
+    check("clipboard: copied again moves to the front", history.clips.map(\.text) == ["two", "one", "three"])
+    copy("password", "org.nspasteboard.ConcealedType")
+    check("clipboard: passwords are left out", history.clips.count == 3 && history.current == nil)
+    (0..<30).forEach { copy("n\($0)") }
+    check("clipboard: keeps the last 10", history.clips.count == 10 && history.clips[0].text == "n29")
+    let image = NSImage(size: NSSize(width: 40, height: 20), flipped: false) { NSColor.red.setFill(); $0.fill(); return true }
+    board.clearContents(); board.writeObjects([image]); history.update()
+    check("clipboard: pictures", history.clips[0].kind == .image && history.clips[0].image != nil)
+    board.clearContents(); board.writeObjects([URL(fileURLWithPath: "/tmp/a b.txt") as NSURL, URL(fileURLWithPath: "/tmp/c.txt") as NSURL]); history.update()
+    let files = history.clips[0]
+    copy("later"); history.select(files)
+    check("clipboard: several files come back", files.text == "a b.txt\nc.txt" && board.readObjects(forClasses: [NSURL.self])?.count == 2)
+    board.releaseGlobally()
+}
+do {
     let text = """
     diff --git a/a b.txt b/a b.txt
     --- a/a b.txt\t
@@ -125,6 +159,8 @@ do {
     check("diff: finds every change", s.map(\.file) == ["a b.txt", "a b.txt", "a b.txt", "gone.txt"])
     check("diff: lines that look like headers", s.first?.lines.map(\.kind) == [.same, .removed, .added, .same])
     check("diff: long changes are split", s.count == 4 && s[1].lines.count == 12 && s[2].lines.count == 3 && s[2].line == 31)
+    check("diff: opens at the changed line", s.map(\.changedLine) == [2, 20, 31, 1])
+    check("diff: a deleted file can't be opened", Diff.open(s[3], in: "/nonexistent") == .fileGone)
     check("diff: slider reaches first and last", Diff.index(0, of: 7) == 0 && Diff.index(1, of: 7) == 6 && Diff.index(0.5, of: 0) == 0)
 }
 do {

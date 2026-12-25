@@ -34,7 +34,7 @@ public enum SlideMode: String, Codable, CaseIterable {
 }
 
 public enum SliderTarget: String, Codable, CaseIterable {
-    case volume, spotify, video, screen, keyboard, diff
+    case volume, spotify, video, screen, keyboard, diff, clipboard
 
     var title: String {
         switch self {
@@ -44,6 +44,7 @@ public enum SliderTarget: String, Codable, CaseIterable {
         case .screen: return "Screen"
         case .keyboard: return "Keyboard"
         case .diff: return "Diff"
+        case .clipboard: return "Clipboard"
         }
     }
 
@@ -61,6 +62,7 @@ public enum SliderTarget: String, Codable, CaseIterable {
         case .screen: return "sun.max.fill"
         case .keyboard: return "light.max"
         case .diff: return "plus.forwardslash.minus"
+        case .clipboard: return "doc.on.clipboard"
         }
     }
 }

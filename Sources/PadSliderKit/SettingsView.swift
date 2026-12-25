@@ -11,11 +11,13 @@ final class SystemState: ObservableObject {
     @Published var selectedEdge = PadEdge.bottom // the strip being edited
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
     @Published var accessibility = PointerGuard.canBlockClicks
+    @Published var clipboard = ClipboardHistory.access()
     @Published var loginError: String?
 
     func refresh() {
         launchAtLogin = SMAppService.mainApp.status == .enabled
         accessibility = PointerGuard.canBlockClicks
+        clipboard = ClipboardHistory.access()
     }
 
     func setLaunchAtLogin(_ on: Bool) {
@@ -169,7 +171,14 @@ public struct SettingsView: View {
             Notice(icon: "light.max", text: "Slide to change the brightness of the keyboard’s backlight.") {}
         case .diff:
             Notice(icon: "plus.forwardslash.minus",
-                   text: "Slide through the uncommitted changes in your latest Claude Code project.") {}
+                   text: "Slide through Claude Code’s uncommitted changes. Tap to open one in VS Code.") {}
+        case .clipboard where system.clipboard != .allowed:
+            Notice(icon: "exclamationmark.triangle.fill", color: .orange,
+                   text: "Set Chrome to “Allow” for pasting from other apps.") {
+                Button("Allow…") { allowClipboard() }.buttonStyle(PillButtonStyle(tint: tint, filled: true))
+            }
+        case .clipboard:
+            Notice(icon: "doc.on.clipboard", text: "Slide to something you copied earlier, then lift to use it again.") {}
         }
     }
 
@@ -333,6 +342,12 @@ public struct SettingsView: View {
     private func allowAccessibility() {
         PointerGuard.requestAccess()
         open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    }
+
+    private func allowClipboard() {
+        // The app is only listed in System Settings once macOS has asked.
+        if ClipboardHistory.access() == .notAsked { return ClipboardHistory.requestAccess() }
+        open("x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard")
     }
 
     private func open(_ url: String) {

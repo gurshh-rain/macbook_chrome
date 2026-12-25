@@ -44,8 +44,12 @@ public final class Controller {
     private var lastFrame = Date()
     private var lastTick = 0
     private var lastLevel: Double? // last volume or brightness set in this slide
+    private let clipboard = ClipboardHistory()
+    private var clips: [Clip] = [] // as they were when the slide began
+    private var clipIndex: Int? // nil until the finger has moved
     private var media: MediaSlide?
     private var diff: Diff?
+    private var diffToOpen: (step: DiffStep, root: String)? // what a tap opens
     private var diffPosition = 0.0 // kept, so the next slide goes on from there
     private var glide: Glide?
     private var glideTimer: Timer?
@@ -71,6 +75,7 @@ public final class Controller {
         }
         log.notice("launch: accessibility allowed = \(NativeVolume.isAvailable, privacy: .public)")
         restartTrackpad()
+        watchClipboard(settings.config)
         // The framework stops delivering frames after sleep, so reconnect on wake.
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -109,6 +114,10 @@ public final class Controller {
             finish()
             endGlide()
         }
+        watchClipboard(new)
+        if new.uses(.clipboard), !old.uses(.clipboard), ClipboardHistory.access() == .notAsked {
+            ClipboardHistory.requestAccess()
+        }
         for target in SliderTarget.allCases where target.isMedia && new.uses(target) && !old.uses(target) {
             // Contact the player now, so macOS asks for permission here and not mid-slide.
             fetch(target) { _ in }
@@ -139,14 +148,17 @@ public final class Controller {
     }
 
     func process(device: Int, touches: [Touch], held: Bool, time: Double) {
-        let config = settings.config
+        var config = settings.config
         guard config.enabled, activeDevice == nil || activeDevice == device else { return }
         lastFrame = Date()
         var engine = engines[device] ?? SliderEngine()
+        let target = engine.isActive ? engine.strip.target : touches.first.flatMap(config.strip)?.target
+        // Lifting picks a clip and tapping opens a file, so a mere touch must not jump to another.
+        if target == .clipboard || target == .diff { config.mode = .relative }
         let events = engine.process(touches: touches, held: held, config: config, time: time) { target in
             guard !target.isMedia else { return 0.5 } // corrected by rebase
             let gliding = self.activeTarget == target ? self.glide?.value : nil
-            return gliding ?? (target == .diff ? self.diffPosition : Self.level(of: target)) ?? 0
+            return gliding ?? (target == .diff ? self.diffPosition : target == .clipboard ? 0 : Self.level(of: target)) ?? 0
         }
         engines[device] = engine
         for event in events {
@@ -200,6 +212,7 @@ public final class Controller {
 
     private func begin(_ device: Int, _ target: SliderTarget, _ config: Config) {
         if target != activeTarget { endGlide() } // let the other strip finish its jump
+        let stopsGlide = glide != nil
         let caught = catchGlide()
         activeDevice = device
         activeTarget = target
@@ -209,7 +222,8 @@ public final class Controller {
         usingNative = false
         if target.isMedia { beginMedia(device, config, caught) }
         else if target == .volume { beginVolume(config) }
-        else if target == .diff { beginDiff(config) }
+        else if target == .diff { beginDiff(config, stopsGlide: stopsGlide) }
+        else if target == .clipboard { beginClipboard(config) }
         else { beginBrightness(target, config) }
         // Never leave the cursor frozen if the trackpad goes quiet mid-slide.
         watchdog = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -237,7 +251,12 @@ public final class Controller {
 
     // MARK: Code changes
 
-    private func beginDiff(_ config: Config) {
+    private func beginDiff(_ config: Config, stopsGlide: Bool) {
+        // Only what was already in view, so that a stray tap opens nothing.
+        diffToOpen = nil
+        if hud.isShowingDiff, !stopsGlide, let diff, !diff.steps.isEmpty {
+            diffToOpen = (diff.steps[Diff.index(diffPosition, of: diff.steps.count)], diff.root)
+        }
         showDiff(config)
         let began = Date()
         mediaQueue.async {
@@ -258,6 +277,21 @@ public final class Controller {
         }
     }
 
+    private func openDiff(_ step: DiffStep, _ root: String, _ config: Config) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let problem = Diff.open(step, in: root)
+            DispatchQueue.main.async {
+                self.log.notice("diff: opened = \(problem == nil, privacy: .public)")
+                switch problem {
+                case nil: break
+                case .noEditor: self.complain("VS Code isn’t installed", config)
+                case .fileGone: self.complain("That file has been deleted", config)
+                case .failed: self.complain("VS Code didn’t open the file", config)
+                }
+            }
+        }
+    }
+
     /// Shown even with the bar turned off, as there is nothing else to this slider.
     private func showDiff(_ config: Config) {
         guard let diff else {
@@ -272,6 +306,42 @@ public final class Controller {
 
     /// Code takes longer to read than a volume.
     private var hideDelay: Double { activeTarget == .diff ? 1.5 : 0.7 }
+
+    // MARK: Clipboard
+
+    /// Copies are only recorded while a strip is there to use them.
+    private func watchClipboard(_ config: Config) {
+        if config.enabled, config.uses(.clipboard) { clipboard.start() } else { clipboard.stop() }
+    }
+
+    private func beginClipboard(_ config: Config) {
+        clipboard.update()
+        clips = clipboard.clips
+        clipIndex = nil
+        showClip(0, config)
+    }
+
+    /// Shown even with the bar turned off, as there is no other way to see what is picked.
+    private func showClip(_ i: Int, _ config: Config) {
+        if clips.indices.contains(i) {
+            hud.show(.clip(clips[i], index: i, count: clips.count, isCurrent: clips[i].id == clipboard.current), config: config)
+        } else if ClipboardHistory.access() == .allowed {
+            hud.show(.message("Nothing copied yet", icon: SliderTarget.clipboard.symbol), config: config)
+        } else {
+            hud.show(.message("Reading the clipboard isn’t allowed yet. See this app’s Settings.",
+                              icon: "exclamationmark.triangle.fill"), config: config)
+        }
+    }
+
+    private func pickClip(_ config: Config) {
+        if let i = clipIndex, clips.indices.contains(i), clips[i].id != clipboard.current {
+            let ok = clipboard.select(clips[i])
+            log.notice("clipboard: picked \(i, privacy: .public), ok = \(ok, privacy: .public)")
+            showClip(i, config) // now with a check mark
+        }
+        clipIndex = nil
+        hud.hide(after: clips.isEmpty ? 2.5 : 1)
+    }
 
     // MARK: Songs and videos
 
@@ -434,6 +504,9 @@ public final class Controller {
         return item
     }
 
+    /// The same distance for each clip, however many there are.
+    private static func clipStep(_ v: Double) -> Int { Int(v * Double(ClipboardHistory.limit)) }
+
     private func change(_ value: Double, _ config: Config) {
         var v = value
         if !activeTarget.isMedia {
@@ -458,12 +531,18 @@ public final class Controller {
             diffPosition = v
             ok = diff?.steps.isEmpty == false
             if ok { showDiff(config) }
+        } else if activeTarget == .clipboard {
+            let i = min(clips.count - 1, Self.clipStep(v))
+            clipIndex = i
+            ok = !clips.isEmpty
+            if ok { showClip(i, config) }
         } else {
             ok = activeTarget == .volume ? SystemVolume.set(v) : Brightness.set(activeTarget, v)
             if config.showHUD { hud.show(ok ? .level(activeTarget, v) : .unavailable(activeTarget), config: config) }
         }
-        // One tick per change of code, or else one every 10%.
+        // One tick per change of code or clip, or else one every 10%.
         let tick = activeTarget == .diff ? Diff.index(v, of: diff?.steps.count ?? 0)
+            : activeTarget == .clipboard ? min(clips.count - 1, Self.clipStep(v))
             : v >= 1 ? 11 : v <= 0 ? -1 : Int(v * 10)
         if tick != lastTick {
             lastTick = tick
@@ -489,6 +568,11 @@ public final class Controller {
             media.tapped = tap && media.target == .spotify && media.config.mode == .relative
                 && !media.caughtGlide
             if media.tapped { togglePlayback(media) } else if media.item != nil { release(media) }
+        } else if activeTarget == .diff, tap, let (step, root) = diffToOpen {
+            openDiff(step, root, settings.config)
+            hud.hide(after: 0.3)
+        } else if activeTarget == .clipboard {
+            pickClip(settings.config) // no gliding on: what was showing is what you get
         } else if !activeTarget.isMedia,
                   !startGlide(from: engines[device]?.value ?? 0, velocity: velocity, settings.config), !usingNative {
             hud.hide(after: hideDelay)

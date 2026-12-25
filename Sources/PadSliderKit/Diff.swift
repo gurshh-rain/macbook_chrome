@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// One screenful of a change: a few lines of one file.
 public struct DiffStep: Equatable {
@@ -11,6 +11,9 @@ public struct DiffStep: Equatable {
     public var line: Int // where it starts in the new version
     public var isNew = false
     public var lines: [Line]
+
+    /// The first line that changed, past the unchanged ones shown before it.
+    public var changedLine: Int { max(1, line + lines.prefix { $0.kind == .same }.count) }
 }
 
 /// The uncommitted changes in the project Claude Code was last used in. Only ever reads.
@@ -20,7 +23,8 @@ public struct Diff: Equatable {
     static let linesPerStep = 12
     private static let maxSteps = 400
 
-    public var project: String
+    public var root: String
+    public var project: String { (root as NSString).lastPathComponent }
     public var steps: [DiffStep]
 
     /// The step a slider value stands for.
@@ -44,8 +48,26 @@ public struct Diff: Equatable {
               let untracked = git(["ls-files", "--others", "--exclude-standard", "-z"], in: root)
         else { return .failure(.noAnswer) }
         let new = untracked.split(separator: "\0").prefix(50).flatMap { newFile(String($0), in: root) }
-        return .success(Diff(project: (root as NSString).lastPathComponent,
+        return .success(Diff(root: root,
                              steps: Array((parse(changes) + new).prefix(maxSteps))))
+    }
+
+    public enum OpenProblem { case noEditor, fileGone, failed }
+
+    /// Opens a step's file in VS Code at the line that changed. nil if that worked.
+    public static func open(_ step: DiffStep, in root: String) -> OpenProblem? {
+        let path = (root as NSString).appendingPathComponent(step.file)
+        guard FileManager.default.fileExists(atPath: path) else { return .fileGone }
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.VSCode") else { return .noEditor }
+        // Its own command line tool, as VS Code asks for confirmation when sent a vscode:// link.
+        let process = Process()
+        process.executableURL = app.appendingPathComponent("Contents/Resources/app/bin/code")
+        process.arguments = ["--goto", "\(path):\(step.changedLine)"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return .failed }
+        process.waitUntilExit()
+        return process.terminationStatus == 0 ? nil : .failed
     }
 
     // MARK: Finding the project

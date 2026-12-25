@@ -5,6 +5,7 @@ enum HUDContent: Equatable {
     case media(icon: String, name: String, subtitle: String, position: Double, duration: Double)
     case message(String, icon: String)
     case diff(DiffStep, index: Int, count: Int)
+    case clip(Clip, index: Int, count: Int, isCurrent: Bool)
 
     static func unavailable(_ target: SliderTarget) -> HUDContent {
         switch target {
@@ -49,6 +50,7 @@ struct HUDView: View {
     static func size(for content: HUDContent) -> CGSize {
         if case .media = content { return CGSize(width: 340, height: 80) }
         if case .diff = content { return CGSize(width: 600, height: 272) }
+        if case .clip = content { return CGSize(width: 420, height: 190) }
         return CGSize(width: 300, height: 56)
     }
 
@@ -62,6 +64,7 @@ struct HUDView: View {
                 media(icon, name, subtitle, position, duration)
             case .message(let text, let icon): message(text, icon)
             case .diff(let step, let index, let count): diff(step, index, count)
+            case .clip(let clip, let index, let count, let isCurrent): self.clip(clip, index, count, isCurrent)
             }
         }
         .legibleOnGlass()
@@ -161,6 +164,36 @@ struct HUDView: View {
         .padding(16)
     }
 
+    private func clip(_ clip: Clip, _ index: Int, _ count: Int, _ isCurrent: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: isCurrent ? "checkmark.circle.fill" : "doc.on.clipboard").font(.system(size: 12, weight: .semibold))
+                Text(verbatim: isCurrent ? "On the clipboard" : Self.ago(clip.copied)).font(.system(size: 13, weight: .semibold))
+                Spacer(minLength: 8)
+                Text(verbatim: "\(index + 1) / \(count)").font(.system(size: 11, weight: .medium)).monospacedDigit()
+            }
+            .lineLimit(1)
+            bar(count > 1 ? Double(index) / Double(count - 1) : 1)
+            Group {
+                if let image = clip.image {
+                    Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    Text(verbatim: clip.text).font(.system(size: 12)).lineLimit(7)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+            }
+            .padding(8)
+            .background(.black.opacity(0.55))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .padding(16)
+    }
+
+    private static func ago(_ date: Date) -> String {
+        let minutes = Int(Date().timeIntervalSince(date) / 60)
+        return minutes < 1 ? "Copied just now" : minutes < 60 ? "Copied \(minutes) min ago" : "Copied \(minutes / 60) h ago"
+    }
+
     private func message(_ text: String, _ icon: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon).font(.system(size: 17, weight: .medium)).frame(width: 26)
@@ -238,6 +271,11 @@ final class HUD {
             window.orderFrontRegardless()
             window.raiseLens()
         }
+    }
+
+    var isShowingDiff: Bool {
+        if case .diff = model.content { return window.isVisible }
+        return false
     }
 
     func setArtwork(_ image: NSImage?) { model.artwork = image }
