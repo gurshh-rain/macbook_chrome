@@ -11,7 +11,7 @@ trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/Chrome.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/PadSlider" "$APP/Contents/MacOS/Chrome"
-cp Resources/AppIcon.icns Resources/MenuIcon.png Resources/MenuIcon@2x.png "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns Resources/MenuIcon.png Resources/MenuIcon@2x.png LICENSE THIRD-PARTY-NOTICES.md "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

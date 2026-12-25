@@ -1,1 +1,74 @@
-# macbook_chrome
+# Chrome
+
+A Mac menu bar app that turns the edges of your trackpad into sliders. Hold **fn** and
+slide along an edge to change the volume, move through a Spotify song, or scrub a video.
+
+This app is not related to the Google Chrome browser.
+
+## Features
+
+- Up to four sliders, one on each edge, for volume, Spotify or video
+- Tap a Spotify slider to play or pause
+- Flick to glide, with haptic ticks along the way
+- The macOS volume bar, or a liquid glass bar with the song cover, title and time
+- Settings for the hold key, strip size, sensitivity, glide, haptics, color and more
+
+## Install
+
+Needs macOS 13 or later. Liquid glass needs macOS 26 or later; older versions get a blur.
+
+1. Download `Chrome-1.0.zip` from the
+   [latest release](https://github.com/gurshh-rain/macbook_chrome/releases/latest) (Apple
+   silicon only) and unzip it.
+2. Move `Chrome.app` to Applications and open it.
+3. The app isn't notarized by Apple, so macOS blocks it the first time. Go to
+   System Settings → Privacy & Security and click **Open Anyway**.
+
+### Build it yourself
+
+Needs Apple's Command Line Tools (`xcode-select --install`).
+
+```
+./build.sh             # builds build/Chrome.app
+./build.sh --install   # also copies it to /Applications and opens it
+```
+
+## Permissions
+
+| For | What to allow |
+| --- | --- |
+| The macOS volume bar, ignoring clicks while sliding | Accessibility |
+| Spotify, QuickTime and browser video | Automation (macOS asks the first time) |
+| Video in Google Chrome | View → Developer → Allow JavaScript from Apple Events |
+| Video in Safari | Settings → Developer → Allow JavaScript from Apple Events |
+
+The JavaScript setting also lets other apps you have allowed to control the browser run
+code in your web pages.
+
+Rebuilding the app usually means allowing Accessibility again.
+
+## Good to know
+
+- Reading the trackpad and its haptics uses private Apple frameworks. A macOS update could
+  break them, and the app can't go on the App Store.
+- Netflix, live streams and some embedded videos can't be scrubbed.
+
+## Development
+
+```
+swift run Checks                # tests; briefly changes the volume, then restores it
+swift tools/make-icons.swift    # rebuilds the icons from Resources/logo.png
+```
+
+## License
+
+This app is released under the [MIT License](LICENSE).
+
+The liquid glass bar is based on code from
+[Isle](https://github.com/matthewhamilton3141/isle), copyright (c) 2026 Matthew Hamilton,
+also under the MIT License. Its full text is in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Spotify, Google Chrome, Safari and QuickTime are trademarks of their owners. This app is not
+affiliated with or endorsed by them. The Spotify logo is not included here; the app reads it
+from the copy of Spotify installed on your Mac.
