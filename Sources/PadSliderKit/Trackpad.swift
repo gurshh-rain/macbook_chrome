@@ -3,8 +3,9 @@ import Foundation
 /// Raw touches via Apple's private MultitouchSupport framework. There is no public
 /// API for reading the trackpad while another app is in front.
 public final class Trackpad {
-    /// Called on a framework thread. The Int identifies the device.
-    public typealias Handler = (Int, [Touch]) -> Void
+    /// Called on a framework thread. The Int identifies the device. Reading the touches is
+    /// left to the handler, since most frames are plain pointing and need no work at all.
+    public typealias Handler = (Int, () -> [Touch]) -> Void
 
     // Byte layout of one contact record (96 bytes, 64-bit systems).
     private enum Layout {
@@ -36,19 +37,20 @@ public final class Trackpad {
     private static var handler: Handler?
     private static let callback: Callback = { device, data, count, _, _ in
         guard let device else { return 0 }
-        var touches: [Touch] = []
-        if let data {
-            for i in 0..<Int(count) {
-                let p = data + i * Layout.stride
-                let state = p.load(fromByteOffset: Layout.state, as: Int32.self)
-                guard state == 3 || state == 4 else { continue } // landing or touching, not hovering
-                touches.append(Touch(id: p.load(fromByteOffset: Layout.id, as: Int32.self),
-                                     x: Double(p.load(fromByteOffset: Layout.x, as: Float.self)),
-                                     y: Double(p.load(fromByteOffset: Layout.y, as: Float.self))))
-            }
-        }
-        Trackpad.handler?(Int(bitPattern: device), touches)
+        Trackpad.handler?(Int(bitPattern: device)) { Trackpad.touches(data, Int(count)) }
         return 0
+    }
+
+    private static func touches(_ data: UnsafeRawPointer?, _ count: Int) -> [Touch] {
+        guard let data else { return [] }
+        return (0..<count).compactMap { i in
+            let p = data + i * Layout.stride
+            let state = p.load(fromByteOffset: Layout.state, as: Int32.self)
+            guard state == 3 || state == 4 else { return nil } // landing or touching, not hovering
+            return Touch(id: p.load(fromByteOffset: Layout.id, as: Int32.self),
+                         x: Double(p.load(fromByteOffset: Layout.x, as: Float.self)),
+                         y: Double(p.load(fromByteOffset: Layout.y, as: Float.self)))
+        }
     }
 
     private var running: [Device] = []

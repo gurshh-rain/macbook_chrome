@@ -14,6 +14,23 @@ enum HUDContent: Equatable {
     }
 }
 
+extension HUDContent {
+    /// Whether both would be drawn the same: the same numbers, and bars less than a pixel apart.
+    func looksLike(_ other: HUDContent) -> Bool {
+        func bar(_ v: Double) -> Int { Int((v * 400).rounded()) }
+        switch (self, other) {
+        case let (.level(t1, v1), .level(t2, v2)):
+            return t1 == t2 && bar(v1) == bar(v2) && Int((v1 * 100).rounded()) == Int((v2 * 100).rounded())
+                && (v1 < 0.005) == (v2 < 0.005) && (v1 < 0.34) == (v2 < 0.34)
+                && (v1 < 0.5) == (v2 < 0.5) && (v1 < 0.67) == (v2 < 0.67) // where the icons change
+        case let (.media(i1, n1, s1, p1, d1), .media(i2, n2, s2, p2, d2)):
+            return i1 == i2 && n1 == n2 && s1 == s2 && d1 == d2 && Int(p1) == Int(p2)
+                && (d1 <= 0 || bar(p1 / d1) == bar(p2 / d1))
+        default: return self == other
+        }
+    }
+}
+
 final class HUDModel: ObservableObject {
     @Published var content = HUDContent.level(.volume, 0)
     @Published var tint = Color.accentColor
@@ -65,7 +82,7 @@ struct HUDView: View {
             Image(systemName: Self.symbol(target, v))
                 .font(.system(size: 17, weight: .medium)).frame(width: 26)
             bar(v)
-            Text("\(Int((v * 100).rounded()))").font(.system(size: 14, weight: .semibold)).monospacedDigit()
+            Text(verbatim: "\(Int((v * 100).rounded()))").font(.system(size: 14, weight: .semibold)).monospacedDigit()
                 .frame(width: 30, alignment: .trailing)
         }
         .padding(.horizontal, 18)
@@ -140,6 +157,8 @@ struct HUDView: View {
 final class HUD {
     private let model = HUDModel()
     private var hideWork: DispatchWorkItem?
+    private var tintHex: String?
+    private var position: HUDPosition?
     private lazy var window: GlassWindow = {
         let w = GlassWindow(size: Self.windowSize(for: model.content))
         w.contentView = NSHostingView(rootView: HUDView(model: model))
@@ -152,15 +171,23 @@ final class HUD {
     }
 
     func show(_ content: HUDContent, badge: String? = nil, config: Config) {
+        // This runs for every trackpad frame of a slide, and each change to the model redraws
+        // the glass, so only pass on what is different.
+        let settled = hideWork == nil && window.isVisible
         hideWork?.cancel()
         hideWork = nil
-        model.content = content
-        model.badge = badge
-        model.tint = Color(hex: config.tintHex)
-        model.glass = config.hudGlass
+        if !content.looksLike(model.content) { model.content = content }
+        if model.badge != badge { model.badge = badge }
+        if tintHex != config.tintHex {
+            tintHex = config.tintHex
+            model.tint = Color(hex: config.tintHex)
+        }
+        if model.glass != config.hudGlass { model.glass = config.hudGlass }
         window.lensed = config.hudGlass == .clear
 
         let size = Self.windowSize(for: content)
+        if settled, window.frame.size == size, position == config.hudPosition { return }
+        position = config.hudPosition
         let mouse = NSEvent.mouseLocation
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main {
             let f = screen.visibleFrame

@@ -5,7 +5,9 @@ import AppKit
 public enum Brightness {
     /// nil when there is nothing to adjust, such as a monitor with only its own buttons.
     public static func get(_ target: SliderTarget) -> Double? {
-        target == .keyboard ? keyboard.flatMap { $0.get() } : display.flatMap(read)
+        if target == .keyboard { return keyboard?.get() }
+        recent = nil // the cursor may be on another screen now
+        return currentDisplay().flatMap(read)
     }
 
     @discardableResult
@@ -13,7 +15,7 @@ public enum Brightness {
         let v = min(1, max(0, value))
         if target == .keyboard { return keyboard?.set(Float(v)) ?? false }
         // At 0 the screen goes completely black. Stop where it can still be read.
-        guard let display, let setDisplay else { return false }
+        guard let display = currentDisplay(), let setDisplay else { return false }
         return setDisplay(display, Float(max(1.0 / 64, v))) == 0
     }
 
@@ -29,6 +31,19 @@ public enum Brightness {
         var v = Float(0)
         guard let getDisplay, getDisplay(display, &v) == 0 else { return nil }
         return Double(v)
+    }
+
+    /// Finding the screen is slow, so a slide keeps the one it began on.
+    private static var recent: (display: CGDirectDisplayID, used: Double)?
+
+    private static func currentDisplay() -> CGDirectDisplayID? {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let recent, now - recent.used < 1 {
+            self.recent?.used = now
+            return recent.display
+        }
+        recent = display.map { ($0, now) }
+        return recent?.display
     }
 
     /// The screen the cursor is on if it can be adjusted, otherwise the first one that can.

@@ -43,6 +43,7 @@ public final class Controller {
     private var activeTarget = SliderTarget.volume // of the current slide or glide
     private var lastFrame = Date()
     private var lastTick = 0
+    private var lastLevel: Double? // last volume or brightness set in this slide
     private var media: MediaSlide?
     private var glide: Glide?
     private var glideTimer: Timer?
@@ -121,7 +122,7 @@ public final class Controller {
 
     /// Trackpad thread. Normal pointing never reaches the main thread: frames are
     /// forwarded only while the key is held, plus one more when it is released.
-    private func frame(device: Int, touches: [Touch]) {
+    private func frame(device: Int, touches: () -> [Touch]) {
         let flags = CGEventSource.flagsState(.combinedSessionState)
         let held: Bool? = lock.withLock {
             let held = sharedConfig.modifiersHeld(flags)
@@ -130,6 +131,7 @@ public final class Controller {
             return held || was ? held : nil
         }
         guard let held else { return }
+        let touches = touches()
         let time = ProcessInfo.processInfo.systemUptime
         DispatchQueue.main.async { self.process(device: device, touches: touches, held: held, time: time) }
     }
@@ -200,6 +202,7 @@ public final class Controller {
         activeDevice = device
         activeTarget = target
         media = nil
+        lastLevel = nil
         pointer.begin(freeze: config.freezeCursor, blockClicks: config.blockClicks)
         usingNative = false
         if target.isMedia { beginMedia(device, config, caught) }
@@ -390,7 +393,14 @@ public final class Controller {
         return item
     }
 
-    private func change(_ v: Double, _ config: Config) {
+    private func change(_ value: Double, _ config: Config) {
+        var v = value
+        if !activeTarget.isMedia {
+            // A resting finger still trembles. Leave out changes too small to hear or see.
+            v = (v * 1000).rounded() / 1000
+            guard v != lastLevel else { return }
+            lastLevel = v
+        }
         let ok: Bool
         if activeTarget.isMedia {
             // Only preview here. Seeking on every frame would make playback stutter.
