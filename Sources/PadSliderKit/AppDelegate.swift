@@ -4,6 +4,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     private let settings = Settings()
     private lazy var controller = Controller(settings: settings)
     private let updater = Updater()
+    private let system = SystemState()
     private var statusItem: NSStatusItem!
     private var window: NSWindow?
     private let permissionItem = NSMenuItem(title: "⚠️ Allow Accessibility…",
@@ -95,6 +96,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        switch updater.state {
+        case .checking: menu.addItem(withTitle: "Checking for Updates…", action: nil, keyEquivalent: "")
+        case .available, .installing: break // already at the top
+        default: menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        }
         menu.addItem(withTitle: "Reconnect Trackpad", action: #selector(reconnect), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Chrome", action: #selector(quit), keyEquivalent: "q")
@@ -126,6 +132,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         }
     }
 
+    @objc private func checkForUpdates() {
+        system.tab = .general // shows the answer, and the button to install
+        showSettings()
+        updater.check()
+    }
+
     @objc private func installUpdate() {
         showSettings() // shows how it is going, or what went wrong
         updater.install()
@@ -137,7 +149,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
     @objc private func showSettings() {
         if window == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(settings: settings, updater: updater)))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(settings: settings, system: system, updater: updater)))
             w.title = "Chrome"
             w.styleMask = [.titled, .closable, .miniaturizable]
             w.isReleasedWhenClosed = false
