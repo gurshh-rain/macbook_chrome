@@ -136,9 +136,8 @@ public final class Controller {
     /// Trackpad thread. Normal pointing never reaches the main thread: frames are
     /// forwarded only while the key is held, plus one more when it is released.
     private func frame(device: Int, touches: () -> [Touch]) {
-        let flags = CGEventSource.flagsState(.combinedSessionState)
         let held: Bool? = lock.withLock {
-            let held = sharedConfig.modifiersHeld(flags)
+            let held = sharedConfig.modifiersHeld()
             let was = heldDevices.contains(device)
             if held { heldDevices.insert(device) } else { heldDevices.remove(device) }
             return held || was ? held : nil
@@ -233,7 +232,7 @@ public final class Controller {
         // Never leave the cursor frozen if the trackpad goes quiet mid-slide.
         watchdog = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self else { return }
-            let held = self.settings.config.modifiersHeld(CGEventSource.flagsState(.combinedSessionState))
+            let held = self.settings.config.modifiersHeld()
             if !held || Date().timeIntervalSince(self.lastFrame) > 2 { self.finish() }
         }
     }

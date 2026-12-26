@@ -141,10 +141,17 @@ public struct Config: Codable, Equatable {
     public init() {}
 
     /// True only when exactly the chosen modifiers are held (caps lock is ignored).
-    func modifiersHeld(_ flags: CGEventFlags) -> Bool {
+    /// Arrow and function keys set the fn flag too, so fn also has to be down itself.
+    public func modifiersHeld(_ flags: CGEventFlags, fnDown: Bool) -> Bool {
         !modifiers.isEmpty && Modifier.allCases.allSatisfy {
             flags.contains($0.flag) == modifiers.contains($0)
-        }
+        } && (fnDown || !modifiers.contains(.fn))
+    }
+
+    /// The same, for the keys held right now.
+    func modifiersHeld() -> Bool {
+        modifiersHeld(CGEventSource.flagsState(.combinedSessionState),
+                      fnDown: CGEventSource.keyState(.combinedSessionState, key: 63)) // kVK_Function
     }
 }
 

@@ -28,6 +28,15 @@ do {
     check("key released: ends", run(&e, at(0.6, 0.9), held: false) == [.ended])
 }
 do {
+    var c = base; c.modifiers = [.fn]
+    check("hold key: fn", c.modifiersHeld(.maskSecondaryFn, fnDown: true))
+    check("hold key: an arrow key is not fn", !c.modifiersHeld([.maskSecondaryFn, .maskNumericPad], fnDown: false))
+    c.modifiers = [.control]
+    check("hold key: others don't need fn", c.modifiersHeld(.maskControl, fnDown: false))
+    c.modifiers = [.fn, .control]
+    check("hold key: control and an arrow key are not fn and control", !c.modifiersHeld([.maskControl, .maskSecondaryFn], fnDown: false))
+}
+do {
     var e = SliderEngine()
     check("landing outside strip: ignored", run(&e, at(0.5, 0.6)).isEmpty)
     check("wandering into strip: ignored", run(&e, at(0.5, 0.1)).isEmpty)
