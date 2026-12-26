@@ -51,6 +51,8 @@ public final class Controller {
     private var diff: Diff?
     private var diffToOpen: (step: DiffStep, root: String)? // what a tap opens
     private var diffPosition = 0.0 // kept, so the next slide goes on from there
+    private var editor: VideoEditor? // whose playhead is being moved
+    private var stepper = FrameStepper()
     private var glide: Glide?
     private var glideTimer: Timer?
     private var artworkURL: URL? // cover the bar should be showing
@@ -154,9 +156,10 @@ public final class Controller {
         var engine = engines[device] ?? SliderEngine()
         let target = engine.isActive ? engine.strip.target : touches.first.flatMap(config.strip)?.target
         // Lifting picks a clip and tapping opens a file, so a mere touch must not jump to another.
-        if target == .clipboard || target == .diff { config.mode = .relative }
+        // A timeline has no known length, so there is no position to jump to either.
+        if target == .clipboard || target == .diff || target == .timeline { config.mode = .relative }
         let events = engine.process(touches: touches, held: held, config: config, time: time) { target in
-            guard !target.isMedia else { return 0.5 } // corrected by rebase
+            guard !target.isMedia, target != .timeline else { return 0.5 } // corrected by rebase, or not used
             let gliding = self.activeTarget == target ? self.glide?.value : nil
             return gliding ?? (target == .diff ? self.diffPosition : target == .clipboard ? 0 : Self.level(of: target)) ?? 0
         }
@@ -172,6 +175,7 @@ public final class Controller {
         }
         if activeDevice != nil {
             updateGoesBack()
+            updateTimeline(config, time)
             if config.freezeCursor { pointer.hold() }
         }
         detectDoubleTap(device, touches, held, config, time)
@@ -224,6 +228,7 @@ public final class Controller {
         else if target == .volume { beginVolume(config) }
         else if target == .diff { beginDiff(config, stopsGlide: stopsGlide) }
         else if target == .clipboard { beginClipboard(config) }
+        else if target == .timeline { beginTimeline(config) }
         else { beginBrightness(target, config) }
         // Never leave the cursor frozen if the trackpad goes quiet mid-slide.
         watchdog = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -306,6 +311,34 @@ public final class Controller {
 
     /// Code takes longer to read than a volume.
     private var hideDelay: Double { activeTarget == .diff ? 1.5 : 0.7 }
+
+    // MARK: Timeline
+
+    private func beginTimeline(_ config: Config) {
+        stepper = FrameStepper()
+        editor = AXIsProcessTrusted() ? VideoEditor.inFront() : nil
+        log.notice("timeline: editor = \(self.editor != nil, privacy: .public)")
+        if editor != nil { showTimeline(config) }
+        else if AXIsProcessTrusted() { complain("Open a video editor to move through its timeline", config) }
+        else { complain("The timeline needs Accessibility permission. See this app’s Settings.", config) }
+    }
+
+    /// Follows the finger's whole movement, as the slider's own value stops at 0 and 1.
+    private func updateTimeline(_ config: Config, _ time: Double) {
+        guard activeTarget == .timeline, let editor, let device = activeDevice, let engine = engines[device] else { return }
+        let step = stepper.step(travel: engine.travel, time: time)
+        guard step != 0 else { return }
+        guard editor.step(forward: step > 0) else { return self.editor = nil }
+        showTimeline(config)
+        playTick(config)
+    }
+
+    private func showTimeline(_ config: Config) {
+        guard config.showHUD, let editor else { return }
+        let n = abs(stepper.frames)
+        hud.show(.message(n == 0 ? editor.name : "\(n) \(n == 1 ? "frame" : "frames") \(stepper.frames > 0 ? "forward" : "back")",
+                          icon: SliderTarget.timeline.symbol), config: config)
+    }
 
     // MARK: Clipboard
 
@@ -512,6 +545,7 @@ public final class Controller {
     private static func clipStep(_ v: Double) -> Int { Int(v * Double(ClipboardHistory.limit)) }
 
     private func change(_ value: Double, _ config: Config) {
+        guard activeTarget != .timeline else { return } // see updateTimeline
         var v = value
         if !activeTarget.isMedia {
             // A resting finger still trembles. Leave out changes too small to hear or see.
@@ -550,10 +584,14 @@ public final class Controller {
             : v >= 1 ? 11 : v <= 0 ? -1 : Int(v * 10)
         if tick != lastTick {
             lastTick = tick
-            // Fall back to the gentler public API if the actuator is unavailable.
-            if config.haptics, ok, activeDevice != nil, !trackpad.tick(config.hapticStrength, device: activeDevice) {
-                NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-            }
+            if ok { playTick(config) }
+        }
+    }
+
+    private func playTick(_ config: Config) {
+        // Fall back to the gentler public API if the actuator is unavailable.
+        if config.haptics, activeDevice != nil, !trackpad.tick(config.hapticStrength, device: activeDevice) {
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         }
     }
 
@@ -579,6 +617,9 @@ public final class Controller {
             hud.hide(after: 0.3)
         } else if activeTarget == .clipboard {
             pickClip(settings.config) // no gliding on: what was showing is what you get
+        } else if activeTarget == .timeline {
+            hud.hide(after: editor == nil ? 2.5 : hideDelay) // nor here, to stop on the right frame
+            editor = nil
         } else if !activeTarget.isMedia,
                   !startGlide(from: engines[device]?.value ?? 0, velocity: velocity, settings.config), !usingNative {
             hud.hide(after: hideDelay)

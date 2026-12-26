@@ -174,6 +174,13 @@ public struct SettingsView: View {
         case .diff:
             Notice(icon: "plus.forwardslash.minus",
                    text: "Slide through Claude Code’s uncommitted changes. Tap to open one in VS Code.") {}
+        case .timeline where !system.accessibility:
+            Notice(icon: "exclamationmark.triangle.fill", color: .orange,
+                   text: "The timeline slider needs Accessibility permission.") {
+                Button("Allow…") { allowAccessibility() }.buttonStyle(PillButtonStyle(tint: tint, filled: true))
+            }
+        case .timeline:
+            Notice(icon: "film", text: "Slide to go frame by frame in the video editor in front.") {}
         case .clipboard where system.clipboard != .allowed:
             Notice(icon: "exclamationmark.triangle.fill", color: .orange,
                    text: "Set Chrome to “Allow” for pasting from other apps.") {

@@ -330,6 +330,20 @@ do {
     check("update: same or older versions", !Release.isNewer("1.0", than: "1.0.0") && !Release.isNewer("1.0", than: "1.1"))
 }
 do {
+    // Fed 120 frames a second, like the trackpad does.
+    var s = FrameStepper(), t = 0.0
+    func slide(to travel: Double, seconds: Double) -> [Int] {
+        (0..<Int(seconds * 120)).map { _ in t += 1 / 120.0; return s.step(travel: travel, time: t) }.filter { $0 != 0 }
+    }
+    check("timeline: resting finger, no steps", slide(to: 0.01, seconds: 0.5).isEmpty)
+    check("timeline: a small move is one frame", slide(to: 1.0 / 60, seconds: 0.5) == [1])
+    check("timeline: trembling doesn't step back", slide(to: 0.5 / 60, seconds: 0.5).isEmpty)
+    check("timeline: never too many keys at once", (30...60).contains(slide(to: 3, seconds: 1).count))
+    _ = slide(to: 3, seconds: 5)
+    check("timeline: catches up, past a full swipe", s.frames == 180)
+    check("timeline: goes back", slide(to: -0.5, seconds: 6).allSatisfy { $0 == -1 } && s.frames == -30)
+}
+do {
     // The browser scripts, run against a stand-in page.
     let js = JSContext()!
     js.evaluateScript("""

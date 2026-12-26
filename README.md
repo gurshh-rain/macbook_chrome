@@ -16,6 +16,8 @@ This app is not related to the Google Chrome browser.
   kept in memory only, and private items from password managers are skipped
 - A diff slider that flicks through the uncommitted changes in your latest Claude Code
   project. It only reads, and needs git. Tap to open a change in VS Code
+- A timeline slider that moves the playhead frame by frame in Final Cut Pro, iMovie,
+  Premiere Pro, DaVinci Resolve, CapCut and QuickTime Player
 - Double-tap the middle of the trackpad for a screenshot
 - Tap a Spotify or video slider to play or pause
 - At the start of a song, slide back again to go to the previous one
@@ -48,7 +50,7 @@ Needs Apple's Command Line Tools (`xcode-select --install`).
 
 | For | What to allow |
 | --- | --- |
-| The macOS volume bar, ignoring clicks while sliding, screenshots | Accessibility |
+| The macOS volume bar, ignoring clicks while sliding, screenshots, the timeline slider | Accessibility |
 | Spotify, QuickTime and browser video | Automation (macOS asks the first time) |
 | Clipboard slider | Paste from other apps: set Chrome to Allow |
 | Code changes in a project on your Desktop or in Documents | Access to that folder (macOS asks the first time) |
@@ -64,6 +66,8 @@ Rebuilding or updating the app means allowing Accessibility again.
 
 - Reading the trackpad and its haptics uses private Apple frameworks. A macOS update could
   break them, and the app can't go on the App Store.
+- The timeline slider presses the left and right arrow keys, so it needs the editor's usual
+  shortcuts, and the timeline or viewer has to be selected.
 - Netflix, live streams and some embedded videos can't be scrubbed.
 
 ## Development

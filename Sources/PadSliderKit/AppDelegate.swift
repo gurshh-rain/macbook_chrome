@@ -6,7 +6,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     private let updater = Updater()
     private var statusItem: NSStatusItem!
     private var window: NSWindow?
-    private let permissionItem = NSMenuItem(title: "⚠️ Allow macOS Volume Bar…",
+    private let permissionItem = NSMenuItem(title: "⚠️ Allow Accessibility…",
                                             action: #selector(allowAccess), keyEquivalent: "")
     private let enabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleEnabled), keyEquivalent: "")
 
@@ -50,6 +50,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
     private var needsPermission: Bool {
         let c = settings.config
+        if c.uses(.timeline), !AXIsProcessTrusted() { return true }
         return c.uses(.volume) && c.showHUD && c.hudStyle == .system && !NativeVolume.isAvailable
     }
 

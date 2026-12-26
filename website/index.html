@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>chrome: sliders on your trackpad</title>
-<meta name="description" content="A Mac menu bar app that turns the edges of your trackpad into sliders for volume, brightness, Spotify, video, clipboard history and code changes.">
+<meta name="description" content="A Mac menu bar app that turns the edges of your trackpad into sliders for volume, brightness, Spotify, video, video editing, clipboard history and code changes.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="fonts.css?v=6">
 <link rel="stylesheet" href="style.css?v=7">
@@ -20,7 +20,7 @@
 
 <main class="page" id="home">
   <div class="mark" aria-hidden="true"></div>
-  <h1 aria-label="chrome 1.4.1">c h r o m e &nbsp;1.4.1</h1>
+  <h1 aria-label="chrome 1.5">c h r o m e &nbsp;1.5</h1>
   <p class="lead">a mac menu bar app that turns the edges of your trackpad into sliders. hold fn and slide.</p>
 
   <nav class="links" aria-label="Sections">
@@ -46,6 +46,7 @@
         <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#speaker"/></svg> volume</h3><p>moves the real macos volume bar, or a glass one.</p><span class="tag">any output with a volume control</span></article>
         <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#note"/></svg> spotify</h3><p>shows the cover and jumps when you lift.</p><span class="tag">tap to play or pause</span></article>
         <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#play"/></svg> video</h3><p>finds the main video in your front tab, in google chrome, safari or quicktime.</p><span class="tag">tap to play or pause</span></article>
+        <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#bar"/></svg> brightness</h3><p>for your screen or the keyboard's backlight.</p><span class="tag">screen / keyboard</span></article>
       </div>
     </section>
   </div>
@@ -54,9 +55,9 @@
     <div class="tabs"><span>new</span></div>
     <h2><svg class="i" aria-hidden="true"><use href="#list"/></svg> also on your trackpad</h2>
     <div class="grid4">
-      <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#list"/></svg> clipboard</h3><p>slide back through the last 10 things you copied. lift to use one again.</p><span class="tag">new in 1.4</span></article>
+      <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#move"/></svg> timeline</h3><p>go frame by frame in final cut, imovie, premiere, resolve, capcut or quicktime player.</p><span class="tag">new in 1.5</span></article>
+      <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#list"/></svg> clipboard</h3><p>slide back through the last 10 things you copied. lift to use one again.</p><span class="tag">text, pictures and files</span></article>
       <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#code"/></svg> diff</h3><p>flick through the uncommitted changes in your latest claude code project.</p><span class="tag">tap to open in vs code</span></article>
-      <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#bar"/></svg> brightness</h3><p>for your screen or the keyboard's backlight.</p><span class="tag">screen / keyboard</span></article>
       <article class="card"><h3><svg class="i" aria-hidden="true"><use href="#hand"/></svg> screenshot</h3><p>double-tap the middle of the trackpad. whole screen, area or options.</p><span class="tag">uses your mac's own shortcuts</span></article>
     </div>
   </section>
@@ -125,7 +126,7 @@
     <div class="scroll" tabindex="0" role="region" aria-label="Permissions table"><table>
       <thead><tr><th scope="col">permission</th><th scope="col">why</th><th scope="col">needed for</th></tr></thead>
       <tbody>
-        <tr><td>accessibility</td><td>to show the macos volume bar, ignore clicks and take screenshots</td><td><span class="tag">volume</span> <span class="tag">double-tap</span></td></tr>
+        <tr><td>accessibility</td><td>to show the macos volume bar, ignore clicks, take screenshots and move the playhead in your editor</td><td><span class="tag">volume</span> <span class="tag">double-tap</span> <span class="tag">timeline</span></td></tr>
         <tr><td>automation</td><td>to ask the player where you are, and jump</td><td><span class="tag">spotify</span> <span class="tag">video</span></td></tr>
         <tr><td>javascript from apple events</td><td>to find the video in a page. you turn this on in the browser</td><td><span class="tag">browser video</span></td></tr>
         <tr><td>paste from other apps</td><td>to remember what you copied. set it to allow, or macos asks every time</td><td><span class="tag">clipboard</span></td></tr>
@@ -143,6 +144,7 @@
     <details><summary>is the browser setting safe to turn on?</summary><p>it also lets other apps you've allowed to control the browser run code in your web pages. leave it off if you don't want that. volume and spotify work without it.</p></details>
     <details><summary>what does the clipboard slider keep?</summary><p>the last 10 things you copied, in memory only. nothing is saved to disk or sent anywhere, and it's gone when the app quits. passwords are skipped if your password manager marks them as private. it records nothing unless you add the slider.</p></details>
     <details><summary>can the diff slider change my code?</summary><p>no, it only reads. it takes the project folder from your latest claude code session and asks git what changed. that includes your own edits, not just claude's.</p></details>
+    <details><summary>why doesn't the timeline slider move my playhead?</summary><p>it presses the left and right arrow keys, so the editor has to be in front with its timeline or viewer selected, and still use those keys to step one frame.</p></details>
     <details><summary>could a macos update break it?</summary><p>yes. apple has no public way to read the trackpad in the background, so it uses private frameworks.</p></details>
     <details><summary>does it send my data anywhere?</summary><p>no. it has no accounts or tracking, and your code never leaves your mac. it downloads song covers from the link spotify gives it, and asks github if there is a new version. you can turn that check off.</p></details>
   </section>
@@ -154,7 +156,7 @@
       <a href="https://github.com/gurshh-rain/macbook_chrome/blob/main/LICENSE">mit license</a>
       <a href="https://departuremono.com">departure mono</a>
     </div>
-    <p>spotify, google chrome, safari, quicktime, claude and vs code are trademarks of their owners. this app isn't affiliated with them.</p>
+    <p>spotify, google chrome, safari, quicktime, final cut pro, imovie, premiere pro, davinci resolve, capcut, claude and vs code are trademarks of their owners. this app isn't affiliated with them.</p>
   </footer>
 </main>
 </body>
