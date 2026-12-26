@@ -144,6 +144,30 @@ public struct MediaPlayer: Equatable {
         return state == "playing"
     }
 
+    /// Plays or pauses a video. Returns true if it is playing afterwards, nil if that failed
+    /// or a different video is showing by now.
+    static func togglePlayback(_ item: MediaItem) -> Bool? {
+        let player = item.player
+        let result: Result<String, MediaFailure>
+        switch player.kind {
+        case .spotify: return togglePlayback()
+        case .quickTime:
+            result = player.run("""
+                if (name of document 1) is not (item 1 of argv) then return ""
+                if playing of document 1 then
+                    pause document 1
+                    return "paused"
+                end if
+                play document 1
+                return "playing"
+                """, [item.id])
+        case .chromium, .safari:
+            result = player.run(player.runJavaScript, [toggleScript(id: item.id)])
+        }
+        guard case .success(let state) = result, state == "playing" || state == "paused" else { return nil }
+        return state == "playing"
+    }
+
     /// Spotify only. Returns the song it went back to, or nil if there was none.
     static func previousTrack(before item: MediaItem) -> MediaItem? {
         // Spotify restarts the song instead when it is more than 3 seconds in, so rewind first.
@@ -163,12 +187,13 @@ public struct MediaPlayer: Equatable {
 
     // MARK: Browser scripts
 
-    /// Picks the page's main video: a playing one if there is any, then the largest.
+    /// Picks the page's main video: a playing one if there is any, then the one
+    /// last paused with a tap, then the largest.
     private static let findVideo = """
         const area = v => { const r = v.getBoundingClientRect(); return r.width * r.height; };
         const v = [...document.querySelectorAll('video')]
             .filter(v => isFinite(v.duration) && v.duration > 0)
-            .sort((a, b) => (a.paused - b.paused) || (area(b) - area(a)))[0];
+            .sort((a, b) => (a.paused - b.paused) || ((b.padSliderPaused || 0) - (a.padSliderPaused || 0)) || (area(b) - area(a)))[0];
         """
 
     // Netflix's player crashes when its video is moved from outside.
@@ -180,10 +205,25 @@ public struct MediaPlayer: Equatable {
                 document.title.replace(/\\s+/g, ' ')].join('\\n'); })()
         """
 
+    private static func quoted(_ text: String) -> String {
+        (try? JSONEncoder().encode(text)).map { String(decoding: $0, as: UTF8.self) } ?? "''"
+    }
+
+    public static func toggleScript(id: String) -> String {
+        """
+        (() => { if (location.href !== \(quoted(id))) return '';
+        \(findVideo)
+        if (!v) return '';
+        if (!v.paused) { v.pause(); v.padSliderPaused = Date.now(); return 'paused'; }
+        const started = v.play();
+        if (started) started.catch(() => {});
+        return 'playing'; })()
+        """
+    }
+
     public static func seekScript(id: String, milliseconds: Int) -> String {
-        let quoted = (try? JSONEncoder().encode(id)).map { String(decoding: $0, as: UTF8.self) } ?? "''"
         return """
-            (() => { if (location.href !== \(quoted)) return '';
+            (() => { if (location.href !== \(quoted(id))) return '';
             \(findVideo)
             if (v) v.currentTime = \(milliseconds) / 1000;
             return ''; })()

@@ -378,11 +378,13 @@ public final class Controller {
             lastTick = Int((slide.fraction ?? 0) * 10)
             showMedia(slide)
             updateGoesBack()
-            if slide.ended, !slide.tapped { release(slide) } // a quick flick that finished first
+            guard slide.ended else { return }
+            // The finger was quicker than the player.
+            if !slide.tapped { release(slide) } else if slide.target == .video { togglePlayback(slide) }
         case .failure(let failure):
             log.notice("media: \(String(describing: failure), privacy: .public)")
             // A tap can still start Spotify when it has no current song.
-            if slide.tapped, case .nothingPlaying = failure { return }
+            if slide.tapped, slide.target == .spotify, case .nothingPlaying = failure { return }
             media = nil
             // Shown even with the bar turned off, or the slider would just seem dead.
             hud.show(.message(failure.message, icon: "exclamationmark.triangle.fill"), config: slide.config)
@@ -439,8 +441,10 @@ public final class Controller {
     }
 
     private func togglePlayback(_ slide: MediaSlide) {
+        let video = slide.target == .video ? slide.item : nil
         mediaQueue.async {
-            let playing = MediaPlayer.togglePlayback()
+            let playing: Bool?
+            if let video { playing = MediaPlayer.togglePlayback(video) } else { playing = MediaPlayer.togglePlayback() }
             DispatchQueue.main.async {
                 self.log.notice("tap: playing = \(playing.map(String.init) ?? "failed", privacy: .public)")
                 guard self.media === slide else { return } // a newer touch owns the bar
@@ -565,9 +569,11 @@ public final class Controller {
             media.ended = true
             media.velocity = velocity
             // With "jumps to finger position" a tap already means "go here".
-            media.tapped = tap && media.target == .spotify && media.config.mode == .relative
-                && !media.caughtGlide
-            if media.tapped { togglePlayback(media) } else if media.item != nil { release(media) }
+            media.tapped = tap && media.config.mode == .relative && !media.caughtGlide
+            if media.tapped {
+                // Which video it is may not be known yet. `loaded` takes over then.
+                if media.target == .spotify || media.item != nil { togglePlayback(media) }
+            } else if media.item != nil { release(media) }
         } else if activeTarget == .diff, tap, let (step, root) = diffToOpen {
             openDiff(step, root, settings.config)
             hud.hide(after: 0.3)

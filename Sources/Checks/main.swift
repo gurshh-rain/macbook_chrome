@@ -345,6 +345,14 @@ do {
     check("video: page changed, no jump", js.evaluateScript("main.currentTime")?.toDouble() == 61.5)
     js.evaluateScript(MediaPlayer.seekScript(id: "https://www.youtube.com/watch?v=\"x\"", milliseconds: 90500))
     check("video: jumps", js.evaluateScript("main.currentTime")?.toDouble() == 90.5)
+    js.evaluateScript("main.pause = () => { main.paused = true }; main.play = () => { main.paused = false }")
+    let page = "https://www.youtube.com/watch?v=\"x\""
+    check("video: page changed, no pause", js.evaluateScript(MediaPlayer.toggleScript(id: "https://other"))?.toString() == ""
+        && js.evaluateScript("main.paused")?.toBool() == false)
+    check("video: tap pauses", js.evaluateScript(MediaPlayer.toggleScript(id: page))?.toString() == "paused"
+        && js.evaluateScript("main.paused")?.toBool() == true)
+    check("video: tap plays again", js.evaluateScript(MediaPlayer.toggleScript(id: page))?.toString() == "playing"
+        && js.evaluateScript("main.paused")?.toBool() == false)
     js.evaluateScript("location.hostname = 'www.netflix.com'")
     check("video: Netflix left alone", js.evaluateScript(MediaPlayer.readScript)?.toString() == "unsupported")
 }

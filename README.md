@@ -17,7 +17,7 @@ This app is not related to the Google Chrome browser.
 - A diff slider that flicks through the uncommitted changes in your latest Claude Code
   project. It only reads, and needs git. Tap to open a change in VS Code
 - Double-tap the middle of the trackpad for a screenshot
-- Tap a Spotify slider to play or pause
+- Tap a Spotify or video slider to play or pause
 - At the start of a song, slide back again to go to the previous one
 - Flick to glide, with haptic ticks along the way
 - The macOS volume bar, or a liquid glass bar with the song cover, title and time

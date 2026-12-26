@@ -162,7 +162,9 @@ public struct SettingsView: View {
                 ? "Tap to play or pause. At 0:00, slide back for the previous song." : "Slide, then lift to jump.") {}
         case .video:
             Notice(icon: "info.circle.fill",
-                   text: "Slide, then lift to jump. Browsers need a setting turned on.") {
+                   text: settings.config.mode == .relative
+                       ? "Tap to play or pause. Browsers need a setting turned on."
+                       : "Slide, then lift to jump. Browsers need a setting turned on.") {
                 HelpButton()
             }
         case .screen:
